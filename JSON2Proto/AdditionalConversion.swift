@@ -165,6 +165,7 @@ func convertMusicMetaArray(_ data: Data) throws -> [_MusicMeta] {
 }
 
 func convertAdditionalLists(to output: URL, source: MasterDataSource) async throws {
+    try await convertLiveTitleLists(to: output, source: source)
     try await writeList(_StickerList.self, to: output.appending(path: "sticker.proto")) { locale in
         try await convertRows(source.data("stamps", locale: locale), table: "stamps", as: _Sticker.self)
     }

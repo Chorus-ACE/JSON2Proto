@@ -15,8 +15,8 @@ import urllib.request
 
 
 TABLES = (
-    "gachas", "characterProfiles", "gameCharacters", "gameCharacterUnits",
-    "events", "eventDeckBonuses", "eventCards", "eventMusics", "cards", "eventStories",
+    "honors", "virtualLives", "gachas", "characterProfiles", "gameCharacters", "gameCharacterUnits",
+    "events", "eventDeckBonuses", "eventCards", "eventMusics", "cards", "cardRarities", "masterLessons", "eventStories",
     "musics", "musicTags", "musicDifficulties", "musicVocals", "outsideCharacters",
     "stamps", "tips", "skills", "releaseConditions", "unitStories", "cardEpisodes", "character2ds",
     "mysekaiFixtures", "mysekaiFixtureMainGenres", "mysekaiFixtureSubGenres", "mysekaiBlueprints",
@@ -26,7 +26,7 @@ REPOSITORIES = {
     locale: f"Sekai-World/sekai-master-db{suffix}-diff"
     for locale, suffix in (("jp", ""), ("en", "-en"), ("tc", "-tc"), ("cn", "-cn"), ("kr", "-kr"))
 }
-ASSETS = ("gacha", "character", "event", "card", "song", "sticker", "comic", "skill", "release_condition", "fixture", "episode")
+ASSETS = ("honor", "virtual_live", "gacha", "character", "event", "card", "song", "sticker", "comic", "skill", "release_condition", "fixture", "episode")
 EXTERNAL_SOURCES = {"shared/music_metas.json": "https://storage.sekai.best/sekai-best-assets/music_metas.json"}
 STATE_VERSION = 3
 

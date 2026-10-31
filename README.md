@@ -127,3 +127,17 @@ silently substitutes empty or fabricated statistics. Verification samples must n
 The client requires these new archives before release. Updating source code alone does not publish them.
 For conversion-to-client parity checks, set both `SEKAI_ADDITIONAL_PROTOBUF_ASSETS` to the archive directory
 and `SEKAI_PROTOBUF_MASTER_DATA` to the offline input directory when running SekaiKit tests.
+
+Titles and virtual lives are encoded as `honor.proto` and `virtual_live.proto`
+(and published as `.aar` archives). They use the regional `honors.json` and
+`virtualLives.json` tables respectively, including embedded level requirements,
+setlists, schedules, performers, rewards, waiting rooms and item configuration.
+Their shared schema is `LiveTitles.proto`; run `sh Scripts/sync-protos.sh` after
+schema changes. Every region is converted independently; no release offsets or
+shared asset names are assumed. Missing scalar values use Protobuf presence.
+
+`card.proto` also joins each regional card with its rarity's limits from
+`cardRarities.json`, master-rank bonuses from `masterLessons.json`, and ordered
+story bonuses from `cardEpisodes.json`. These inputs participate in hourly source
+tracking. The `stat_rules` field (23) is generated for every card; clients read embedded
+rules rather than downloading JSON separately.

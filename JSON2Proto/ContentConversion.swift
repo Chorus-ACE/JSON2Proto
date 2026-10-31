@@ -116,7 +116,8 @@ func convertCharacterArray(profiles: Data, characters: Data, units: Data) throws
     }
 }
 
-func convertCardArray(data: Data) throws -> [_Card] {
+func convertCardArray(data: Data, rarities: Data, lessons: Data, episodes: Data) throws -> [_Card] {
+    let rules = try CardRuleSource(rarities: rarities, lessons: lessons, episodes: episodes)
     let rows = try jsonRows(data, table: "cards")
     _ = try indexed(rows, key: "id", table: "cards")
     return try rows.map { row in
@@ -137,7 +138,9 @@ func convertCardArray(data: Data) throws -> [_Card] {
             }
             row["cardParameters"] = JSON(parameters)
         }
-        return try decode(row, as: _Card.self)
+        var card = try decode(row, as: _Card.self)
+        card.statRules = try rules.rules(for: row)
+        return card
     }
 }
 
@@ -252,6 +255,10 @@ func convertEventList(to url: URL, source: MasterDataSource) async throws {
 
 func convertCardList(to url: URL, source: MasterDataSource) async throws {
     try await writeList(_CardList.self, to: url) { locale in
-        try await convertCardArray(data: source.data("cards", locale: locale))
+        async let cards = source.data("cards", locale: locale)
+        async let rarities = source.data("cardRarities", locale: locale)
+        async let lessons = source.data("masterLessons", locale: locale)
+        async let episodes = source.data("cardEpisodes", locale: locale)
+        return try await convertCardArray(data: cards, rarities: rarities, lessons: lessons, episodes: episodes)
     }
 }

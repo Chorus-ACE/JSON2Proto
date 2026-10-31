@@ -1,4 +1,5 @@
 import Foundation
+import SwiftyJSON
 import XCTest
 import SwiftProtobuf
 @testable import JSON2Proto
@@ -188,8 +189,19 @@ final class ConversionTests: XCTestCase {
         }
     }
 
+    private func convertTestCards(data input: Data) throws -> [_Card] {
+        let rows = try jsonRows(input, table: "cards").map { row in
+            var row = row
+            row["cardRarityType"] = "rarity_4"
+            return row
+        }
+        return try convertCardArray(data: JSON(rows).rawData(),
+                                    rarities: data(#"[{"cardRarityType":"rarity_4","maxLevel":50}]"#),
+                                    lessons: data("[]"), episodes: data("[]"))
+    }
+
     func testCardOptionalScalarsAndParametersRoundTrip() throws {
-        let cards = try convertCardArray(data: data(#"[{"id":1,"prefix":"","releaseAt":1700000000123,"specialTrainingSkillId":0,"specialTrainingPower1BonusFixed":10,"cardParameters":[{"cardParameterType":"param1","cardLevel":60,"power":2000}],"futureField":true},{"id":2}]"#))
+        let cards = try convertTestCards(data: data(#"[{"id":1,"prefix":"","releaseAt":1700000000123,"specialTrainingSkillId":0,"specialTrainingPower1BonusFixed":10,"cardParameters":[{"cardParameterType":"param1","cardLevel":60,"power":2000}],"futureField":true},{"id":2}]"#))
         let card = try _Card(serializedBytes: cards[0].serializedData())
         XCTAssertTrue(card.hasName)
         XCTAssertEqual(card.name, "")
@@ -203,17 +215,17 @@ final class ConversionTests: XCTestCase {
     }
 
     func testInvalidInputCannotPublishEmptySuccess() {
-        XCTAssertThrowsError(try convertCardArray(data: data(#"{"message":"Not Found"}"#)))
-        XCTAssertThrowsError(try convertCardArray(data: data(#"[{"id":1},{"id":1}]"#)))
-        XCTAssertThrowsError(try convertCardArray(data: data(#"[{"prefix":"no id"}]"#)))
+        XCTAssertThrowsError(try convertTestCards(data: data(#"{"message":"Not Found"}"#)))
+        XCTAssertThrowsError(try convertTestCards(data: data(#"[{"id":1},{"id":1}]"#)))
+        XCTAssertThrowsError(try convertTestCards(data: data(#"[{"prefix":"no id"}]"#)))
         XCTAssertThrowsError(try convertGachaArray(data: data("null")))
     }
 
     func testCompactCardParametersMatchExpandedParameters() throws {
-        let compact = try convertCardArray(data: data(#"[{"id":1,"cardParameters":{"param1":[1065,1149],"param2":[930]}}]"#))
-        let expanded = try convertCardArray(data: data(#"[{"id":1,"cardParameters":[{"cardParameterType":"param1","cardLevel":1,"power":1065},{"cardParameterType":"param1","cardLevel":2,"power":1149},{"cardParameterType":"param2","cardLevel":1,"power":930}]}]"#))
+        let compact = try convertTestCards(data: data(#"[{"id":1,"cardParameters":{"param1":[1065,1149],"param2":[930]}}]"#))
+        let expanded = try convertTestCards(data: data(#"[{"id":1,"cardParameters":[{"cardParameterType":"param1","cardLevel":1,"power":1065},{"cardParameterType":"param1","cardLevel":2,"power":1149},{"cardParameterType":"param2","cardLevel":1,"power":930}]}]"#))
         XCTAssertEqual(compact, expanded)
-        XCTAssertThrowsError(try convertCardArray(data: data(#"[{"id":1,"cardParameters":{"param1":"invalid"}}]"#)))
+        XCTAssertThrowsError(try convertTestCards(data: data(#"[{"id":1,"cardParameters":{"param1":"invalid"}}]"#)))
     }
 
     func testAllFiveRegionsAreWritten() async throws {

@@ -15,6 +15,8 @@
 		8C728F5D303721FD00FBA998 /* WorkList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C728F5B303721F900FBA998 /* WorkList.swift */; };
 		8C728F693037263E00FBA998 /* SwiftyJSON in Frameworks */ = {isa = PBXBuildFile; productRef = 8C728F683037263E00FBA998 /* SwiftyJSON */; };
 		A7B240000000000000000001 /* ContentConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B240000000000000000002 /* ContentConversion.swift */; };
+		6547AC14FC5F4BE7A5D42F7E /* CardRuleConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AF115F02E714D60934CD611 /* CardRuleConversion.swift */; };
+		48C28084579C496E825D96BB /* LiveTitleConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBF7507B3FC542A9911D245A /* LiveTitleConversion.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -35,6 +37,8 @@
 		8C728F5B303721F900FBA998 /* WorkList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkList.swift; sourceTree = "<group>"; };
 		A7B240000000000000000002 /* ContentConversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentConversion.swift; sourceTree = "<group>"; };
 		E99B403230833285000DCEA9 /* EarlyEventUnits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarlyEventUnits.swift; sourceTree = "<group>"; };
+		3AF115F02E714D60934CD611 /* CardRuleConversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardRuleConversion.swift; sourceTree = "<group>"; };
+		FBF7507B3FC542A9911D245A /* LiveTitleConversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTitleConversion.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -46,6 +50,7 @@
 				Event.proto,
 				Gacha.proto,
 				Content.proto,
+				LiveTitles.proto,
 			);
 			target = 8C728ED730370FD000FBA998 /* JSON2Proto */;
 		};
@@ -112,6 +117,8 @@
 			isa = PBXGroup;
 			children = (
 				8C728EE230370FDB00FBA998 /* CommandLineEntry.swift */,
+				FBF7507B3FC542A9911D245A /* LiveTitleConversion.swift */,
+				3AF115F02E714D60934CD611 /* CardRuleConversion.swift */,
 				A7B240000000000000000002 /* ContentConversion.swift */,
 				A7B240000000000000000012 /* AdditionalConversion.swift */,
 				E99B403230833285000DCEA9 /* EarlyEventUnits.swift */,
@@ -191,6 +198,8 @@
 			files = (
 				8C728F5D303721FD00FBA998 /* WorkList.swift in Sources */,
 				8C728EE430370FDB00FBA998 /* CommandLineEntry.swift in Sources */,
+				48C28084579C496E825D96BB /* LiveTitleConversion.swift in Sources */,
+				6547AC14FC5F4BE7A5D42F7E /* CardRuleConversion.swift in Sources */,
 				A7B240000000000000000001 /* ContentConversion.swift in Sources */,
 				A7B240000000000000000011 /* AdditionalConversion.swift in Sources */,
 				A7B240000000000000000003 /* EarlyEventUnits.swift in Sources */,
