@@ -25,25 +25,6 @@ func convertGachaArray(data: Data) throws -> [_Gacha] {
         var gacha = _Gacha()
         gacha.id = gachaJSON["id"].int32Value
         if let type = gachaJSON["gachaType"].string { gacha.gachaTypeName = type }
-        switch gachaJSON["gachaType"].stringValue {
-        case "normal":
-            gacha.gachaType = .normal
-        case "ceil":
-            gacha.gachaType = .ceil
-        case "gift":
-            gacha.gachaType = .gift
-        case "beginner":
-            gacha.gachaType = .beginner
-        case "subeginner":
-            gacha.gachaType = .specialBeginner
-        case "sureturn":
-            gacha.gachaType = .specialReturn
-        case "sunormal":
-            gacha.gachaType = .specialNormal
-        case "return":
-            gacha.gachaType = .returning
-        default: break
-        }
         gacha.name = gachaJSON["name"].stringValue
         gacha.seq = gachaJSON["seq"].int32Value
         gacha.assetBundleName = gachaJSON["assetbundleName"].stringValue
@@ -63,29 +44,6 @@ func convertGachaArray(data: Data) throws -> [_Gacha] {
             var result = _GachaCardRarityRate()
             if let value = $0.1["id"].int32 { result.id = value }
             if let value = $0.1["groupId"].int32 { result.groupID = value }
-            switch $0.1["cardRarityType"].stringValue {
-            case "rarity_2":
-                result.cardRarityType = .rarity2
-            case "rarity_3":
-                result.cardRarityType = .rarity3
-            case "rarity_4":
-                result.cardRarityType = .rarity4
-            case "rarity_birthday":
-                result.cardRarityType = .rarityBirthday
-            default: break
-            }
-            switch $0.1["lotteryType"].string {
-            case "normal":
-                result.lotteryType = .normal
-            case "categorized_wish":
-                result.lotteryType = .categorizedWish
-            case "rate_choice_first":
-                result.lotteryType = .rateChoiceFirst
-            case "rate_choice_second":
-                result.lotteryType = .rateChoiceSecond
-            default: break
-            }
-            result.rate = $0.1["rate"].floatValue
             if let value = $0.1["rate"].double { result.preciseRate = value }
             if let value = $0.1["cardRarityType"].string { result.rarityName = value }
             if let value = $0.1["lotteryType"].string { result.lotteryName = value }
@@ -106,28 +64,6 @@ func convertGachaArray(data: Data) throws -> [_Gacha] {
             var result = _GachaBehavior()
             result.id = $0.1["id"].int32Value
             result.gachaID = $0.1["gachaId"].int32Value
-            switch $0.1["gachaBehaviorType"].stringValue {
-            case "normal":
-                result.gachaBehaviorType = .normal
-            case "once_a_day":
-                result.gachaBehaviorType = .onceADay
-            case "once_a_week":
-                result.gachaBehaviorType = .onceAWeek
-            case "over_rarity_3_once":
-                result.gachaBehaviorType = .overRarity3Once
-            case "over_rarity_4_once":
-                result.gachaBehaviorType = .overRarity4Once
-            default: break
-            }
-            switch $0.1["costResourceType"].stringValue {
-            case "jewel":
-                result.costResourceType = .jewel
-            case "paid_jewel":
-                result.costResourceType = .paidJewel
-            case "gacha_ticket":
-                result.costResourceType = .gachaTicket
-            default: break
-            }
             if let value = $0.1["costResourceId"].int32 { result.costResourceID = value }
             if let value = $0.1["gachaBehaviorType"].string { result.typeName = value }
             if let value = $0.1["costResourceType"].string { result.costResourceTypeName = value }

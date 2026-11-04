@@ -18,7 +18,7 @@ func convertRows<Message: SwiftProtobuf.Message>(_ data: Data, table: String, as
     return try rows.map { try decode($0, as: Message.self) }
 }
 
-func convertFixtureArray(fixtures: Data, genres: Data, subgenres: Data, blueprints: Data, costs: Data, materials: Data) throws -> [_Fixture] {
+func convertFixtureArray(fixtures: Data, genres: Data, subgenres: Data, blueprints: Data, costs: Data, materials: Data, dialogueRules: Data = Data("[]".utf8), fixtureGroups: Data = Data("[]".utf8), tweetGroups: Data = Data("[]".utf8), tweets: Data = Data("[]".utf8), characterUnits: Data = Data("[]".utf8)) throws -> [_Fixture] {
     let rows = try jsonRows(fixtures, table: "mysekaiFixtures")
     _ = try indexed(rows, key: "id", table: "mysekaiFixtures")
     let genres = try indexed(jsonRows(genres, table: "mysekaiFixtureMainGenres"), key: "id", table: "mysekaiFixtureMainGenres")
@@ -28,8 +28,35 @@ func convertFixtureArray(fixtures: Data, genres: Data, subgenres: Data, blueprin
     let grouped = Dictionary(grouping: blueprintRows.filter { $0["mysekaiCraftType"].string == "mysekai_fixture" }) { $0["craftTargetId"].intValue }
     let costs = try Dictionary(grouping: jsonRows(costs, table: "mysekaiBlueprintMysekaiMaterialCosts")) { $0["mysekaiBlueprintId"].intValue }
     let materials = try indexed(jsonRows(materials, table: "mysekaiMaterials"), key: "id", table: "mysekaiMaterials")
+    let rules = try jsonRows(dialogueRules, table: "mysekaiCharacterTalkFixtureCommons")
+    let fixtureGroups = try Dictionary(grouping: jsonRows(fixtureGroups, table: "mysekaiCharacterTalkFixtureCommonMysekaiFixtureGroups")) { $0["groupId"].intValue }
+    let tweetGroups = try Dictionary(grouping: jsonRows(tweetGroups, table: "mysekaiCharacterTalkFixtureCommonTweetGroups")) { $0["groupId"].intValue }
+    let tweets = try indexed(jsonRows(tweets, table: "mysekaiCharacterTalkTweets"), key: "id", table: "mysekaiCharacterTalkTweets")
+    let characterUnits = try indexed(jsonRows(characterUnits, table: "gameCharacterUnits"), key: "id", table: "gameCharacterUnits")
+    var dialogues: [Int: [_FixtureDialogue]] = [:]
+    for rule in rules {
+        let entries: [_FixtureDialogue] = try (tweetGroups[rule["mysekaiCharacterTalkFixtureCommonTweetGroupId"].intValue] ?? []).map { entry in
+            let id = entry["mysekaiCharacterTalkTweetId"].intValue
+            guard let tweet = tweets[id], let text = tweet["text"].string else {
+                throw ConversionError.invalidRecord("fixture dialogues", id, "Missing tweet text")
+            }
+            var dialogue = try decode(tweet, as: _FixtureDialogue.self)
+            dialogue.gameCharacterUnitID = rule["gameCharacterUnitId"].int32Value
+            if let unit = characterUnits[Int(dialogue.gameCharacterUnitID)] {
+                if let id = unit["gameCharacterId"].int32 { dialogue.characterID = id }
+                if let name = unit["unit"].string { dialogue.unit = name }
+            }
+            dialogue.reactionType = rule["mysekaiCharacterTalkFixtureCommonType"].stringValue
+            dialogue.text = text
+            return dialogue
+        }
+        for entry in fixtureGroups[rule["mysekaiCharacterTalkFixtureCommonMysekaiFixtureGroupId"].intValue] ?? [] {
+            dialogues[entry["mysekaiFixtureId"].intValue, default: []].append(contentsOf: entries)
+        }
+    }
     return try rows.map { row in
         var result = try decode(row, as: _Fixture.self)
+        result.dialogues = dialogues[result.id.int] ?? []
         if let id = row["mysekaiFixtureMainGenreId"].int, let name = genres[id]?["name"].string { result.mainGenre = name }
         if let id = row["mysekaiFixtureSubGenreId"].int, let name = subgenres[id]?["name"].string { result.subGenre = name }
         result.blueprints = try (grouped[result.id.int] ?? []).map { blueprint in
@@ -53,7 +80,7 @@ func convertFixtureArray(fixtures: Data, genres: Data, subgenres: Data, blueprin
 
 private extension Int32 { var int: Int { Int(self) } }
 
-func convertSongArray(musics: Data, tags: Data, charts: Data, artists: Data, vocals: Data, outside: Data, characters: Data, conditions: Data) throws -> [_Song] {
+func convertSongArray(musics: Data, tags: Data, charts: Data, artists: Data, vocals: Data, outside: Data, characters: Data, conditions: Data, categories: Data = Data("[]".utf8), originals: Data = Data("[]".utf8), variants: Data = Data("[]".utf8)) throws -> [_Song] {
     let rows = try jsonRows(musics, table: "musics")
     _ = try indexed(rows, key: "id", table: "musics")
     let tags = try Dictionary(grouping: jsonRows(tags, table: "musicTags")) { $0["musicId"].intValue }
@@ -65,18 +92,25 @@ func convertSongArray(musics: Data, tags: Data, charts: Data, artists: Data, voc
     let outside = try indexed(jsonRows(outside, table: "outsideCharacters"), key: "id", table: "outsideCharacters")
     let characters = try indexed(jsonRows(characters, table: "gameCharacters"), key: "id", table: "gameCharacters")
     let conditions = try indexed(jsonRows(conditions, table: "releaseConditions"), key: "id", table: "releaseConditions")
+    let categories = try Dictionary(grouping: jsonRows(categories, table: "musicCategories")) { $0["musicId"].intValue }
+    let originals = try Dictionary(grouping: jsonRows(originals, table: "musicOriginals")) { $0["musicId"].intValue }
+    let variants = try Dictionary(grouping: jsonRows(variants, table: "musicAssetVariants")) { $0["musicVocalId"].intValue }
     return try rows.map { source in
         var row = source
         // Older regional tables store text credits in infos and media as objects.
         if let info = row["infos"].array?.first {
             for key in ["title", "creator", "composer", "arranger", "lyricist"] { row[key] = info[key] }
         } else { row["creator"] = artists[row["creatorArtistId"].intValue]?["name"] ?? JSON("") }
-        row["media"] = JSON(row["categories"].arrayValue.compactMap { $0.string ?? $0["musicCategoryName"].string })
+        row["media"] = JSON((categories[row["id"].intValue] ?? row["categories"].arrayValue).compactMap { $0.string ?? $0["musicCategoryName"].string })
         row["tags"] = JSON((tags[row["id"].intValue] ?? []).compactMap { $0["musicTag"].string })
         row["charts"] = JSON(charts[row["id"].intValue] ?? [])
         // Normalize legacy upper-case ID spellings to the schema's canonical JSON names.
         for key in ["liveStage", "releaseCondition"] where row[key + "Id"] == .null { row[key + "Id"] = row[key + "ID"] }
         var song = try decode(row, as: _Song.self)
+        song.originalVideoLinks = (originals[song.id.int] ?? []).compactMap { $0["videoLink"].string }
+        song.assetVariants = try (vocals[song.id.int] ?? []).flatMap { vocal in
+            try (variants[vocal["id"].intValue] ?? []).map { try decode($0, as: _MusicAssetVariant.self) }
+        }
         if let condition = conditions[song.releaseConditionID.int] { song.releaseCondition = try decode(condition, as: _ReleaseCondition.self) }
         song.vocals = try (vocals[song.id.int] ?? []).map { row in
             var normalized = row
@@ -112,6 +146,8 @@ func convertEpisodeArray(events: Data, units: Data, cards: Data, locale: MasterL
         var episode = _Episode.with {
             $0.id = id; $0.parentID = parent; $0.kind = kind; $0.number = row["episodeNo"].int32 ?? row["seq"].int32 ?? 0
             $0.title = title; $0.chapterTitle = chapter; $0.scenarioID = scenario
+            if let label = row["episodeNoLabel"].string { $0.numberLabel = label }
+            if let characterID = row["gameCharacterId"].int32 { $0.gameCharacterID = characterID }
         }
         switch kind {
         case "event":
@@ -187,7 +223,12 @@ func convertAdditionalLists(to output: URL, source: MasterDataSource) async thro
         async let blueprints = source.data("mysekaiBlueprints", locale: locale)
         async let costs = source.data("mysekaiBlueprintMysekaiMaterialCosts", locale: locale)
         async let materials = source.data("mysekaiMaterials", locale: locale)
-        return try await convertFixtureArray(fixtures: fixtures, genres: genres, subgenres: subgenres, blueprints: blueprints, costs: costs, materials: materials)
+        async let characterUnits = source.data("gameCharacterUnits", locale: locale)
+        async let dialogueRules = source.data("mysekaiCharacterTalkFixtureCommons", locale: locale)
+        async let fixtureGroups = source.data("mysekaiCharacterTalkFixtureCommonMysekaiFixtureGroups", locale: locale)
+        async let tweetGroups = source.data("mysekaiCharacterTalkFixtureCommonTweetGroups", locale: locale)
+        async let tweets = source.data("mysekaiCharacterTalkTweets", locale: locale)
+        return try await convertFixtureArray(fixtures: fixtures, genres: genres, subgenres: subgenres, blueprints: blueprints, costs: costs, materials: materials, dialogueRules: dialogueRules, fixtureGroups: fixtureGroups, tweetGroups: tweetGroups, tweets: tweets, characterUnits: characterUnits)
     }
     let songURL = output.appending(path: "song.proto")
     try await writeList(_SongList.self, to: songURL) { locale in
@@ -199,7 +240,10 @@ func convertAdditionalLists(to output: URL, source: MasterDataSource) async thro
         async let outside = source.data("outsideCharacters", locale: locale)
         async let characters = source.data("gameCharacters", locale: locale)
         async let conditions = source.data("releaseConditions", locale: locale)
-        return try await convertSongArray(musics: musics, tags: tags, charts: charts, artists: artists, vocals: vocals, outside: outside, characters: characters, conditions: conditions)
+        async let categories = locale == .jp ? source.data("musicCategories", locale: locale) : Data("[]".utf8)
+        async let originals = source.data("musicOriginals", locale: locale)
+        async let variants = source.data("musicAssetVariants", locale: locale)
+        return try await convertSongArray(musics: musics, tags: tags, charts: charts, artists: artists, vocals: vocals, outside: outside, characters: characters, conditions: conditions, categories: categories, originals: originals, variants: variants)
     }
     var songs = try _SongList(serializedBytes: Data(contentsOf: songURL))
     let outsideURL = output.appending(path: "outside.tmp")

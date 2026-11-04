@@ -16,7 +16,7 @@ final class ConversionTests: XCTestCase {
         XCTAssertTrue(first.gachaBehaviors[0].hasExecuteLimit)
         XCTAssertEqual(first.gachaBehaviors[0].executeLimit, 0)
         XCTAssertFalse(first.gachaBehaviors[1].hasExecuteLimit)
-        XCTAssertEqual(rows.prefix(4).map(\.gachaType), [.specialBeginner, .specialReturn, .specialNormal, .returning])
+        XCTAssertEqual(rows.prefix(4).map(\.gachaTypeName), ["subeginner", "sureturn", "sunormal", "return"])
         XCTAssertEqual(rows[4].gachaTypeName, "future_type")
         XCTAssertThrowsError(try convertGachaArray(data: data(#"[{"id":1},{"id":1}]"#)))
         XCTAssertThrowsError(try convertGachaArray(data: data(#"[{"name":"Missing ID"}]"#)))

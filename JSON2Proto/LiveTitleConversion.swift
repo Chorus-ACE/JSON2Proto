@@ -5,8 +5,15 @@ import SwiftProtobuf
 extension _HonorList: RegionalList {}
 extension _VirtualLiveList: RegionalList {}
 
-func convertHonorArray(_ data: Data) throws -> [_HonorRecord] {
-    try convertRows(data, table: "honors", as: _HonorRecord.self)
+func convertHonorArray(_ data: Data, groups: Data = Data("[]".utf8)) throws -> [_HonorRecord] {
+    let groups = try indexed(jsonRows(groups, table: "honorGroups"), key: "id", table: "honorGroups")
+    return try convertRows(data, table: "honors", as: _HonorRecord.self).map { record in
+        var record = record
+        if record.hasGroupID, let group = groups[Int(record.groupID)] {
+            record.group = try decode(group, as: _HonorGroup.self)
+        }
+        return record
+    }
 }
 func convertVirtualLiveArray(_ data: Data) throws -> [_VirtualLiveRecord] {
     let rows = try jsonRows(data, table: "virtualLives")
@@ -21,7 +28,9 @@ func convertVirtualLiveArray(_ data: Data) throws -> [_VirtualLiveRecord] {
 }
 func convertLiveTitleLists(to output: URL, source: MasterDataSource) async throws {
     try await writeList(_HonorList.self, to: output.appending(path: "honor.proto")) { locale in
-        try await convertHonorArray(source.data("honors", locale: locale))
+        async let honors = source.data("honors", locale: locale)
+        async let groups = source.data("honorGroups", locale: locale)
+        return try await convertHonorArray(honors, groups: groups)
     }
     try await writeList(_VirtualLiveList.self, to: output.appending(path: "virtual_live.proto")) { locale in
         try await convertVirtualLiveArray(source.data("virtualLives", locale: locale))

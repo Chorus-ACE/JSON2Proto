@@ -7,8 +7,9 @@ struct CardRuleSource {
     let rarities: [String: JSON]
     let lessons: [String: [JSON]]
     let episodes: [Int: [JSON]]
+    let canvases: [String: JSON]
 
-    init(rarities: Data, lessons: Data, episodes: Data) throws {
+    init(rarities: Data, lessons: Data, episodes: Data, canvases: Data) throws {
         let rarityRows = try jsonRows(rarities, table: "cardRarities")
         var indexed: [String: JSON] = [:]
         for row in rarityRows {
@@ -16,6 +17,13 @@ struct CardRuleSource {
                 throw ConversionError.invalidRecord("cardRarities", 0, "Missing or duplicate rarity")
             }
         }
+        var canvasRows: [String: JSON] = [:]
+        for row in try jsonRows(canvases, table: "cardMysekaiCanvasBonuses") {
+            guard let key = row["cardRarityType"].string, canvasRows.updateValue(row, forKey: key) == nil else {
+                throw ConversionError.invalidRecord("cardMysekaiCanvasBonuses", 0, "Missing or duplicate rarity")
+            }
+        }
+        self.canvases = canvasRows
         self.rarities = indexed
         self.lessons = Dictionary(grouping: try jsonRows(lessons, table: "masterLessons")) { $0["cardRarityType"].stringValue }
         self.episodes = Dictionary(grouping: try jsonRows(episodes, table: "cardEpisodes")) { $0["cardId"].intValue }
@@ -33,6 +41,7 @@ struct CardRuleSource {
         }
         var result = _CardStatRules()
         result.normalMaxLevel = maximum
+        if let canvas = canvases[type] { result.mysekaiCanvasBonus = try bonus(canvas) }
         if rarity["trainingMaxLevel"].exists() {
             guard let maximum = rarity["trainingMaxLevel"].int32, maximum > 0 else { throw invalid("Invalid trainingMaxLevel") }
             result.trainedMaxLevel = maximum
@@ -57,4 +66,33 @@ struct CardRuleSource {
         }
         return result
     }
+}
+
+/// Use a single power configuration for each card, regardless of regional feature rollout.
+/// Prefer JP, then the first available record in a fixed order for regional exclusives.
+/// Only power fields are shared; names, releases, skills and assets stay regional.
+func normalizeCardPower(_ source: _CardList) -> _CardList {
+    var canonical: [Int32: _Card] = [:]
+    for card in source.jp + source.en + source.tc + source.cn + source.kr {
+        if canonical[card.id] == nil { canonical[card.id] = card }
+    }
+    func normalize(_ cards: [_Card]) -> [_Card] {
+        cards.map { card in
+            guard let shared = canonical[card.id] else { return card }
+            var card = card
+            card.cardParameters = shared.cardParameters
+            card.specialTrainingPower1BonusFixed = shared.specialTrainingPower1BonusFixed
+            card.specialTrainingPower2BonusFixed = shared.specialTrainingPower2BonusFixed
+            card.specialTrainingPower3BonusFixed = shared.specialTrainingPower3BonusFixed
+            if shared.hasStatRules { card.statRules = shared.statRules } else { card.clearStatRules() }
+            return card
+        }
+    }
+    var result = source
+    result.jp = normalize(source.jp)
+    result.en = normalize(source.en)
+    result.tc = normalize(source.tc)
+    result.cn = normalize(source.cn)
+    result.kr = normalize(source.kr)
+    return result
 }

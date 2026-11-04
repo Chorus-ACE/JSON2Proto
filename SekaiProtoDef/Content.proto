@@ -50,6 +50,22 @@ message _Fixture {
     repeated _FixtureBlueprint blueprints = 14;
     optional int32 mysekai_fixture_main_genre_id = 15;
     optional int32 mysekai_fixture_sub_genre_id = 16;
+    repeated _FixtureDialogue dialogues = 17;
+    reserved 18;
+    reserved "dialogues_included";
+}
+
+message _FixtureDialogue {
+    int32 id = 1;
+    int32 game_character_unit_id = 2;
+    string reaction_type = 3;
+    string text = 4;
+    optional string motion_name = 5;
+    optional string expression_eye_name = 6;
+    optional string expression_mouth_name = 7;
+    optional string emoticon_name = 8;
+    optional int32 character_id = 9;
+    optional string unit = 10;
 }
 
 message _FixtureSize {
@@ -90,7 +106,17 @@ message _SkillEffect {
     optional int32 activate_character_rank = 3;
     optional string condition_type = 4;
     repeated _SkillEffectDetail skill_effect_details = 5;
-    _SkillEnhanceCondition skill_enhance_condition = 6;
+    reserved 6;
+    reserved "skill_enhance_condition";
+    optional int32 id = 7;
+    _SkillEnhance skill_enhance = 8;
+}
+
+message _SkillEnhance {
+    string skill_enhance_type = 1;
+    optional string activate_effect_value_type = 2;
+    optional int32 activate_effect_value = 3;
+    _SkillEnhanceCondition skill_enhance_condition = 4;
 }
 
 message _SkillEffectDetail {
@@ -129,6 +155,16 @@ message _Song {
     optional bool is_available_for_music_score_maker = 22;
     repeated _SongVocal vocals = 23;
     _ReleaseCondition release_condition = 24;
+    repeated string original_video_links = 25;
+    repeated _MusicAssetVariant asset_variants = 26;
+}
+
+message _MusicAssetVariant {
+    int32 id = 1;
+    int32 music_vocal_id = 2;
+    int32 seq = 3;
+    string music_asset_type = 4;
+    string assetbundle_name = 5;
 }
 
 message _SongChart {
@@ -174,6 +210,8 @@ message _Episode {
     string scenario_id = 7;
     string scenario_path = 8;
     optional string image_path = 9;
+    optional string number_label = 10;
+    optional int32 game_character_id = 11;
 }
 
 message _Character2D {

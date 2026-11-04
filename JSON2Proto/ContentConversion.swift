@@ -53,6 +53,7 @@ extension _CardList: RegionalList {}
 
 func writeList<List: RegionalList>(
     _ type: List.Type, to url: URL,
+    prepare: (List) -> List = { $0 },
     load: (MasterLocale) async throws -> [List.Item]
 ) async throws {
     var list = List()
@@ -72,7 +73,7 @@ func writeList<List: RegionalList>(
         case .kr: list.kr = items
         }
     }
-    try list.serializedData().write(to: url, options: .atomic)
+    try prepare(list).serializedData().write(to: url, options: .atomic)
 }
 
 func jsonRows(_ data: Data, table: String) throws -> [JSON] {
@@ -116,8 +117,8 @@ func convertCharacterArray(profiles: Data, characters: Data, units: Data) throws
     }
 }
 
-func convertCardArray(data: Data, rarities: Data, lessons: Data, episodes: Data) throws -> [_Card] {
-    let rules = try CardRuleSource(rarities: rarities, lessons: lessons, episodes: episodes)
+func convertCardArray(data: Data, rarities: Data, lessons: Data, episodes: Data, canvases: Data = Data("[]".utf8)) throws -> [_Card] {
+    let rules = try CardRuleSource(rarities: rarities, lessons: lessons, episodes: episodes, canvases: canvases)
     let rows = try jsonRows(data, table: "cards")
     _ = try indexed(rows, key: "id", table: "cards")
     return try rows.map { row in
@@ -254,11 +255,12 @@ func convertEventList(to url: URL, source: MasterDataSource) async throws {
 }
 
 func convertCardList(to url: URL, source: MasterDataSource) async throws {
-    try await writeList(_CardList.self, to: url) { locale in
+    try await writeList(_CardList.self, to: url, prepare: normalizeCardPower) { locale in
         async let cards = source.data("cards", locale: locale)
         async let rarities = source.data("cardRarities", locale: locale)
         async let lessons = source.data("masterLessons", locale: locale)
         async let episodes = source.data("cardEpisodes", locale: locale)
-        return try await convertCardArray(data: cards, rarities: rarities, lessons: lessons, episodes: episodes)
+        async let canvases = source.data("cardMysekaiCanvasBonuses", locale: locale)
+        return try await convertCardArray(data: cards, rarities: rarities, lessons: lessons, episodes: episodes, canvases: canvases)
     }
 }

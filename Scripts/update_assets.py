@@ -15,12 +15,15 @@ import urllib.request
 
 
 TABLES = (
-    "honors", "virtualLives", "gachas", "characterProfiles", "gameCharacters", "gameCharacterUnits",
-    "events", "eventDeckBonuses", "eventCards", "eventMusics", "cards", "cardRarities", "masterLessons", "eventStories",
+    "honors", "honorGroups", "virtualLives", "gachas", "characterProfiles", "gameCharacters", "gameCharacterUnits",
+    "events", "eventDeckBonuses", "eventCards", "eventMusics", "cards", "cardRarities", "masterLessons", "cardMysekaiCanvasBonuses", "eventStories",
     "musics", "musicTags", "musicDifficulties", "musicVocals", "outsideCharacters",
     "stamps", "tips", "skills", "releaseConditions", "unitStories", "cardEpisodes", "character2ds",
     "mysekaiFixtures", "mysekaiFixtureMainGenres", "mysekaiFixtureSubGenres", "mysekaiBlueprints",
     "mysekaiBlueprintMysekaiMaterialCosts", "mysekaiMaterials",
+    "musicOriginals", "musicAssetVariants", "mysekaiCharacterTalkFixtureCommons",
+    "mysekaiCharacterTalkFixtureCommonMysekaiFixtureGroups", "mysekaiCharacterTalkFixtureCommonTweetGroups",
+    "mysekaiCharacterTalkTweets",
 )
 REPOSITORIES = {
     locale: f"Sekai-World/sekai-master-db{suffix}-diff"
@@ -60,7 +63,7 @@ def source_snapshot(locale):
         raise ValueError(f"Incomplete source tree: {repository}")
     blobs = {entry["path"]: entry["sha"] for entry in tree["tree"] if entry["type"] == "blob"}
     files = {}
-    for table in TABLES + (("musicArtists",) if locale in ("jp", "en") else ()):
+    for table in TABLES + (("musicArtists",) if locale in ("jp", "en") else ()) + (("musicCategories",) if locale == "jp" else ()):
         name = f"{table}.json"
         if name not in blobs:
             raise ValueError(f"Missing source: {repository}/{name}")

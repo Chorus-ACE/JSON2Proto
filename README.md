@@ -6,10 +6,12 @@ lists. Each file contains all five regions (`tc` corresponds to SekaiKit's `tw`)
 | Output | Sources |
 | --- | --- |
 | `gacha.proto` | `gachas.json` |
+| `honor.proto` | `honors.json`, `honorGroups.json` |
+| `virtual_live.proto` | `virtualLives.json` |
 | `character.proto` | `characterProfiles.json`, `gameCharacters.json`, `gameCharacterUnits.json` |
 | `event.proto` | `events.json`, `eventDeckBonuses.json`, `eventCards.json`, `eventMusics.json`, `eventStories.json`, JP `gameCharacterUnits.json` |
-| `card.proto` | `cards.json` |
-| `song.proto` | `musics`, `musicTags`, `musicDifficulties`, JP/EN `musicArtists`, `musicVocals`, `outsideCharacters`, `gameCharacters`, `releaseConditions`; shared `music_metas.json` |
+| `card.proto` | `cards`, `cardRarities`, `masterLessons`, `cardEpisodes`, `cardMysekaiCanvasBonuses` |
+| `song.proto` | `musics`, `musicTags`, `musicDifficulties`, JP/EN `musicArtists`, `musicVocals`, `outsideCharacters`, `gameCharacters`, `releaseConditions`, `musicOriginals`, `musicAssetVariants`, JP `musicCategories`; shared `music_metas.json` |
 | `fixture.proto` | `mysekaiFixtures`, both genre tables, `mysekaiBlueprints`, `mysekaiBlueprintMysekaiMaterialCosts`, `mysekaiMaterials` |
 | `sticker.proto` | `stamps.json` |
 | `comic.proto` | Comic records in `tips.json` |
@@ -30,14 +32,14 @@ the applicable source tables above, plus `shared/music_metas.json` at the input 
 or missing character join fails conversion instead of publishing partial data.
 
 The Update Assets workflow runs tests, builds, converts, and publishes only
-the eleven corresponding `.aar` archives to
+the thirteen corresponding `.aar` archives to
 `Chorus-ACE/Sekai-Protobuf-Assets`. Each Apple Archive contains its corresponding
 binary `.proto` file. The raw `.proto` outputs remain local build intermediates;
 legacy raw binaries are removed from the destination on the next successful run.
 The files in `SekaiProtoDef/` are schema definitions.
 
 The workflow checks every hour, on pushes, and on manual runs. Before building,
-it compares the Git blob SHAs of all required regional source JSON files (including `musicArtists` only for JP/EN)
+it compares the Git blob SHAs of all required regional source JSON files (including `musicArtists` only for JP/EN and `musicCategories` only for JP)
 against the last successful run stored in GitHub Actions cache. The external song statistics source is checked by SHA-256; its exact checked bytes are included in the snapshot so conversion cannot race a later external update. Unrelated upstream
 commits are ignored. A changed converter repository revision, missing cache, or
 missing/changed published files also triggers conversion. Manual runs have a
@@ -84,6 +86,9 @@ instead of silently shifting later counts. These fields are optional: old archiv
 mixed events, World Link, and events absent from JP history have no focus metadata.
 Card parameters accept both the expanded JP/EN records and the compact TC/CN/KR
 arrays, preserving the power at each level in the same wire format.
+Card rules include the shared MySekai canvas fixed bonus by rarity directly in
+`card.proto`. Regenerate and publish `card.aar` when these rules change. Clients
+read canvas bonuses only from Protobuf; there is no runtime JSON fallback.
 
 ## Updating the schema
 
@@ -128,16 +133,48 @@ The client requires these new archives before release. Updating source code alon
 For conversion-to-client parity checks, set both `SEKAI_ADDITIONAL_PROTOBUF_ASSETS` to the archive directory
 and `SEKAI_PROTOBUF_MASTER_DATA` to the offline input directory when running SekaiKit tests.
 
+Furniture dialogues join `mysekaiCharacterTalkFixtureCommons` with
+`mysekaiCharacterTalkFixtureCommonMysekaiFixtureGroups`,
+`mysekaiCharacterTalkFixtureCommonTweetGroups`, `mysekaiCharacterTalkTweets`,
+and `gameCharacterUnits` separately in each region. Original video links and
+video asset variants are also kept per region. Clients resolve the extracted
+MP4 filename through the region's `moviebundlebuilddata.asset`.
+
+Furniture dialogue lists use the current archive format directly; an empty list
+means no matching dialogue. Regenerate and publish
+`song.aar` and `fixture.aar` to deliver the new video metadata and furniture text.
+
 Titles and virtual lives are encoded as `honor.proto` and `virtual_live.proto`
-(and published as `.aar` archives). They use the regional `honors.json` and
-`virtualLives.json` tables respectively, including embedded level requirements,
-setlists, schedules, performers, rewards, waiting rooms and item configuration.
-Their shared schema is `LiveTitles.proto`; run `sh Scripts/sync-protos.sh` after
-schema changes. Every region is converted independently; no release offsets or
-shared asset names are assumed. Missing scalar values use Protobuf presence.
+(published as `.aar` archives), using each edition's `honors.json` and
+`virtualLives.json`. Honor records retain levels, regional asset bundles and rarity, plus joined group
+backgrounds, custom frames and display metadata. Artwork layers use each region’s
+own group record; level-only bundles are retained for live-master titles.
+Virtual Lives retain setlists, schedules, performers, rewards, waiting rooms and item
+configuration. Their shared schema is `LiveTitles.proto`. Run
+`sh Scripts/sync-protos.sh` after schema changes. Every region is converted
+independently; no release offsets or shared asset names are assumed. Missing
+scalar values use Protobuf presence.
+
+Episode archives retain optional `episodeNoLabel` and `gameCharacterId` fields for
+main-story and World Link headings. Existing ordering numbers remain unchanged.
+Regenerate and publish `episode.aar` to deliver these fields. SekaiKit can enrich
+older archives from the corresponding edition's JSON until publication.
 
 `card.proto` also joins each regional card with its rarity's limits from
 `cardRarities.json`, master-rank bonuses from `masterLessons.json`, and ordered
 story bonuses from `cardEpisodes.json`. These inputs participate in hourly source
 tracking. The `stat_rules` field (23) is generated for every card; clients read embedded
 rules rather than downloading JSON separately.
+
+Card power is shared across regions. After joining the regional sources, conversion
+copies each card's parameters, special-training fixed bonuses and `stat_rules`
+from its JP record to every matching regional record. Cards absent from JP use the
+first available record in EN, TC, CN, KR order. Regional names, release dates,
+skills and assets are preserved. SekaiKit exposes `statRules` as `CardStatRules?`,
+without a locale wrapper. Regenerate and publish `card.aar` to deliver this normalization.
+
+Gacha conversion writes upstream category strings and double-precision rates only;
+the superseded enum and float field numbers/names are reserved. The fixture
+`dialogues_included` marker and the obsolete top-level skill enhancement condition
+are also reserved. Publish regenerated `gacha.aar`, `skill.aar` and `fixture.aar`
+with the current reader; it does not migrate earlier archive layouts.

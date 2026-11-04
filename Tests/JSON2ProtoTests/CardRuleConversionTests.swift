@@ -36,6 +36,59 @@ final class CardRuleConversionTests: XCTestCase {
         XCTAssertThrowsError(try convertCardArray(data: cards, rarities: data("[]"), lessons: lessons, episodes: episodes))
         XCTAssertThrowsError(try convertCardArray(data: cards, rarities: rarity, lessons: data(#"[{"cardRarityType":"rarity_4","masterRank":1,"power1BonusFixed":0}]"#), episodes: episodes))
     }
+    func testCanvasBonusesJoinByRarityAndPreserveAbsence() throws {
+        let canvases = data(#"[{"cardRarityType":"rarity_4","power1BonusFixed":0,"power2BonusFixed":20,"power3BonusFixed":30},{"cardRarityType":"rarity_3","power1BonusFixed":999,"power2BonusFixed":999,"power3BonusFixed":999}]"#)
+        let card = try XCTUnwrap(convertCardArray(data: cards, rarities: rarity, lessons: lessons, episodes: episodes, canvases: canvases).first)
+        XCTAssertTrue(card.statRules.hasMysekaiCanvasBonus)
+        XCTAssertTrue(card.statRules.mysekaiCanvasBonus.hasPerformance)
+        XCTAssertEqual(card.statRules.mysekaiCanvasBonus.performance, 0)
+        XCTAssertEqual(card.statRules.mysekaiCanvasBonus.stamina, 20)
+        XCTAssertEqual(card.statRules.mysekaiCanvasBonus.technique, 30)
+        let withoutCanvas = try XCTUnwrap(convertCardArray(data: cards, rarities: rarity, lessons: lessons, episodes: episodes).first)
+        XCTAssertFalse(withoutCanvas.statRules.hasMysekaiCanvasBonus)
+        XCTAssertThrowsError(try convertCardArray(data: cards, rarities: rarity, lessons: lessons, episodes: episodes, canvases: data(#"[{"cardRarityType":"rarity_4","power1BonusFixed":500}]"#)))
+        XCTAssertThrowsError(try convertCardArray(data: cards, rarities: rarity, lessons: lessons, episodes: episodes, canvases: data("{}")))
+    }
+
+    func testSharedPowerPreservesRegionalContentAndExclusiveCards() throws {
+        let jp = _Card.with {
+            $0.id = 7; $0.name = "JP"; $0.releaseAt = 100; $0.skillID = 1; $0.assetbundleName = "jp_asset"
+            $0.cardParameters = [.with { $0.type = "param1"; $0.level = 1; $0.power = 100 }]
+            $0.specialTrainingPower1BonusFixed = 10
+            $0.specialTrainingPower2BonusFixed = 20
+            $0.specialTrainingPower3BonusFixed = 30
+            $0.statRules = .with {
+                $0.normalMaxLevel = 50; $0.trainedMaxLevel = 60
+                $0.mysekaiCanvasBonus = .with { $0.performance = 500; $0.stamina = 500; $0.technique = 500 }
+            }
+        }
+        let en = _Card.with {
+            $0.id = 7; $0.name = "EN"; $0.releaseAt = 200; $0.skillID = 2; $0.assetbundleName = "en_asset"
+            $0.cardParameters = [.with { $0.type = "param1"; $0.level = 1; $0.power = 90 }]
+            $0.statRules = .with { $0.normalMaxLevel = 40 }
+        }
+        var exclusive = en
+        exclusive.id = 99
+        let source = _CardList.with {
+            $0.jp = [jp]; $0.en = [en, exclusive]; $0.tc = [en]; $0.cn = [en]; $0.kr = [en]
+        }
+        let result = normalizeCardPower(source)
+        let decoded = try _CardList(serializedBytes: result.serializedData())
+        for row in [decoded.jp[0], decoded.en[0], decoded.tc[0], decoded.cn[0], decoded.kr[0]] {
+            XCTAssertEqual(row.statRules, jp.statRules)
+            XCTAssertEqual(row.cardParameters, jp.cardParameters)
+            XCTAssertEqual(row.specialTrainingPower1BonusFixed, 10)
+            XCTAssertEqual(row.specialTrainingPower2BonusFixed, 20)
+            XCTAssertEqual(row.specialTrainingPower3BonusFixed, 30)
+        }
+        XCTAssertEqual(decoded.en[0].name, "EN")
+        XCTAssertEqual(decoded.en[0].releaseAt, 200)
+        XCTAssertEqual(decoded.en[0].skillID, 2)
+        XCTAssertEqual(decoded.en[0].assetbundleName, "en_asset")
+        XCTAssertEqual(decoded.en[1], exclusive)
+        XCTAssertEqual(normalizeCardPower(result), result)
+    }
+
     func testFullRegionalCardRulesWhenFixturesAreProvided() async throws {
         guard let folder = ProcessInfo.processInfo.environment["SEKAI_CARD_RULE_FIXTURES"] else { throw XCTSkip("Full upstream fixtures are optional") }
         let root = URL(filePath: folder)

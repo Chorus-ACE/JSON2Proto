@@ -137,7 +137,7 @@ class UpdateAssetsTests(unittest.TestCase):
         self.assertFalse(state_path.exists())
 
     def test_api_snapshot_includes_only_needed_files_and_pins_commit(self):
-        tree = {"tree": [{"path": f"{table}.json", "type": "blob", "sha": table} for table in update.TABLES + ("musicArtists",)]}
+        tree = {"tree": [{"path": f"{table}.json", "type": "blob", "sha": table} for table in update.TABLES + ("musicArtists", "musicCategories")]}
         tree["tree"].append({"path": "unrelated.json", "type": "blob", "sha": "unrelated"})
         commit = {"sha": "pinned-commit", "commit": {"tree": {"sha": "pinned-tree"}}}
         with patch.object(update, "fetch", side_effect=[json.dumps(commit), json.dumps(tree)]) as fetch:
@@ -188,6 +188,7 @@ class AdditionalSourceTests(unittest.TestCase):
     def test_all_new_dependencies_are_tracked(self):
         expected = {"musics", "musicTags", "musicDifficulties", "musicVocals", "outsideCharacters", "stamps", "tips", "skills", "releaseConditions", "unitStories", "cardEpisodes", "character2ds", "mysekaiFixtures", "mysekaiFixtureMainGenres", "mysekaiFixtureSubGenres", "mysekaiBlueprints", "mysekaiBlueprintMysekaiMaterialCosts", "mysekaiMaterials"}
         self.assertTrue(expected.issubset(update.TABLES))
+        self.assertTrue({"musicOriginals", "musicAssetVariants", "mysekaiCharacterTalkFixtureCommons", "mysekaiCharacterTalkFixtureCommonMysekaiFixtureGroups", "mysekaiCharacterTalkFixtureCommonTweetGroups", "mysekaiCharacterTalkTweets"}.issubset(update.TABLES))
         self.assertIn("shared/music_metas.json", update.EXTERNAL_SOURCES)
 
     def test_external_changes_are_fingerprinted_and_exact_bytes_downloaded(self):

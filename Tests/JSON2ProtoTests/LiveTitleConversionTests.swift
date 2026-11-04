@@ -15,6 +15,19 @@ final class LiveTitleConversionTests: XCTestCase {
         XCTAssertFalse(rows[1].hasStartAt)
         XCTAssertThrowsError(try convertHonorArray(Data(#"[{"id":1},{"id":1}]"#.utf8)))
     }
+    func testHonorGroupBackgroundAndFramePreserveRegionalPresence() throws {
+        let data = Data(#"[{"id":1,"groupId":2,"name":"Title"}]"#.utf8)
+        let groups = Data(#"[{"id":2,"name":"Season","honorType":"rank_match","backgroundAssetbundleName":"season","frameName":"custom","isMedalDisplayed":false}]"#.utf8)
+        let wire = try XCTUnwrap(convertHonorArray(data, groups: groups).first)
+        let decoded = try _HonorRecord(serializedBytes: wire.serializedData())
+        XCTAssertTrue(decoded.hasGroup)
+        XCTAssertEqual(decoded.group.backgroundAssetbundleName, "season")
+        XCTAssertEqual(decoded.group.frameName, "custom")
+        XCTAssertTrue(decoded.group.hasIsMedalDisplayed)
+        XCTAssertFalse(decoded.group.isMedalDisplayed)
+        XCTAssertFalse(try XCTUnwrap(convertHonorArray(data).first).hasGroup)
+    }
+
     func testUnspecifiedCheerPointRewardsPreserveJSONValues() throws {
         let rows = try convertVirtualLiveArray(Data(#"[{"id":1,"name":"Live","virtualLiveCheerPointRewards":[{"future":0,"text":""},null]}]"#.utf8))
         XCTAssertEqual(rows[0].virtualLiveCheerPointRewards, [#"{"future":0,"text":""}"#, "null"])

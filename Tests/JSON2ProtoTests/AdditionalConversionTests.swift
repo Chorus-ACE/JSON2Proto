@@ -7,6 +7,39 @@ import SwiftyJSON
 final class AdditionalConversionTests: XCTestCase {
     private func data(_ string: String) -> Data { Data(string.utf8) }
 
+    func testSongVideoJoinsAndModernJapaneseCategories() throws {
+        let songs = try convertSongArray(
+            musics: data(#"[{"id":8,"title":"Song"}]"#), tags: data("[]"), charts: data("[]"), artists: data("[]"),
+            vocals: data(#"[{"id":9,"musicId":8},{"id":10,"musicId":8}]"#), outside: data("[]"), characters: data("[]"), conditions: data("[]"),
+            categories: data(#"[{"musicId":8,"musicCategoryName":"mv_2d"},{"musicId":99,"musicCategoryName":"mv"}]"#),
+            originals: data(#"[{"musicId":8,"videoLink":"https://youtu.be/example"},{"musicId":99,"videoLink":"https://example.test/other"}]"#),
+            variants: data(#"[{"id":1,"musicVocalId":9,"seq":1,"musicAssetType":"mv","assetbundleName":"8005"},{"id":2,"musicVocalId":99,"musicAssetType":"mv","assetbundleName":"other"}]"#))
+        let song = try _Song(serializedBytes: songs[0].serializedData())
+        XCTAssertEqual(song.media, ["mv_2d"])
+        XCTAssertEqual(song.originalVideoLinks, ["https://youtu.be/example"])
+        XCTAssertEqual(song.assetVariants.map(\.assetbundleName), ["8005"])
+        XCTAssertEqual(song.assetVariants[0].musicVocalID, 9)
+    }
+
+    func testFixtureDialogueUsesGroupJoinsAndKeepsRegionalText() throws {
+        let result = try convertFixtureArray(fixtures: data(#"[{"id":7},{"id":8}]"#), genres: data("[]"), subgenres: data("[]"), blueprints: data("[]"), costs: data("[]"), materials: data("[]"),
+            dialogueRules: data(#"[{"id":2,"gameCharacterUnitId":101,"mysekaiCharacterTalkFixtureCommonType":"future_reaction","mysekaiCharacterTalkFixtureCommonMysekaiFixtureGroupId":10,"mysekaiCharacterTalkFixtureCommonTweetGroupId":20}]"#),
+            fixtureGroups: data(#"[{"id":3,"groupId":10,"mysekaiFixtureId":7}]"#),
+            tweetGroups: data(#"[{"id":4,"groupId":20,"mysekaiCharacterTalkTweetId":9}]"#),
+            tweets: data(#"[{"id":9,"text":"Line one\nLine two","motionName":"motion","expressionEyeName":"normal"}]"#),
+            characterUnits: data(#"[{"id":101,"gameCharacterId":21,"unit":"light_music_club"}]"#))
+        let fixture = try _Fixture(serializedBytes: result[0].serializedData())
+        XCTAssertEqual(fixture.dialogues.count, 1)
+        XCTAssertEqual(fixture.dialogues[0].id, 9)
+        XCTAssertEqual(fixture.dialogues[0].text, "Line one\nLine two")
+        XCTAssertEqual(fixture.dialogues[0].gameCharacterUnitID, 101)
+        XCTAssertEqual(fixture.dialogues[0].characterID, 21)
+        XCTAssertEqual(fixture.dialogues[0].reactionType, "future_reaction")
+        XCTAssertEqual(fixture.dialogues[0].motionName, "motion")
+        XCTAssertFalse(fixture.dialogues[0].hasEmoticonName)
+        XCTAssertTrue(result[1].dialogues.isEmpty)
+    }
+
     func testSongJoinsByIDAndNormalizesRegionalFormats() throws {
         let songs = try convertSongArray(
             musics: data(#"[{"id":3,"infos":[{"title":"Song","creator":"Creator","composer":"Composer","lyricist":"Lyricist","arranger":"Arranger"}],"categories":[{"musicCategoryName":"mv"}],"publishedAt":0,"releaseConditionId":4}]"#),
@@ -81,6 +114,18 @@ final class AdditionalConversionTests: XCTestCase {
         XCTAssertEqual(decoded.baseScore.bitPattern, row["base_score"].doubleValue.bitPattern)
         XCTAssertEqual(decoded.feverScore.bitPattern, row["fever_score"].doubleValue.bitPattern)
         XCTAssertEqual(decoded.musicTime.bitPattern, row["music_time"].doubleValue.bitPattern)
+    }
+
+    func testEpisodeHeadingsAndWorldLinkCharactersSurviveRoundTrip() throws {
+        let events = data(#"[{"eventId":112,"assetbundleName":"world","eventStoryEpisodes":[{"id":1,"episodeNo":2,"gameCharacterId":17,"episodeNoLabel":"奏 前篇","title":"Story","scenarioId":"wl_01"}]}]"#)
+        let units = data(#"[{"chapters":[{"id":1,"assetbundleName":"unit","episodes":[{"id":2,"episodeNo":1,"episodeNoLabel":"序章","title":"Opening","scenarioId":"unit_00"}]}]}]"#)
+        let rows = try convertEpisodeArray(events: events, units: units, cards: data("[]"), locale: .cn)
+        let event = try _Episode(serializedBytes: rows[0].serializedData())
+        XCTAssertEqual(event.numberLabel, "奏 前篇")
+        XCTAssertEqual(event.gameCharacterID, 17)
+        XCTAssertEqual(rows[1].numberLabel, "序章")
+        XCTAssertEqual(rows[1].number, 1)
+        XCTAssertFalse(rows[1].hasGameCharacterID)
     }
 
     func testEpisodeKindsAndRegionalScenarioPaths() throws {
