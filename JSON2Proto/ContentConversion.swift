@@ -51,11 +51,12 @@ extension _CharacterList: RegionalList {}
 extension _EventList: RegionalList {}
 extension _CardList: RegionalList {}
 
+@discardableResult
 func writeList<List: RegionalList>(
     _ type: List.Type, to url: URL,
     prepare: (List) -> List = { $0 },
     load: (MasterLocale) async throws -> [List.Item]
-) async throws {
+) async throws -> List {
     var list = List()
     for locale in MasterLocale.allCases {
         let items: [List.Item]
@@ -73,7 +74,9 @@ func writeList<List: RegionalList>(
         case .kr: list.kr = items
         }
     }
-    try prepare(list).serializedData().write(to: url, options: .atomic)
+    let prepared = prepare(list)
+    try prepared.serializedData().write(to: url, options: .atomic)
+    return prepared
 }
 
 func jsonRows(_ data: Data, table: String) throws -> [JSON] {
@@ -145,7 +148,7 @@ func convertCardArray(data: Data, rarities: Data, lessons: Data, episodes: Data,
     }
 }
 
-struct EventFocus {
+struct EventFocus: Hashable {
     let characterID: Int32
     let index: Int32
 }
@@ -237,14 +240,15 @@ func convertCharacterList(to url: URL, source: MasterDataSource) async throws {
     }
 }
 
-func convertEventList(to url: URL, source: MasterDataSource) async throws {
+@discardableResult
+func convertEventList(to url: URL, source: MasterDataSource) async throws -> _EventList {
     async let jpEvents = source.data("events", locale: .jp)
     async let stories = source.data("eventStories", locale: .jp)
     async let units = source.data("gameCharacterUnits", locale: .jp)
     let canonicalEvents = try await jpEvents
     let canonicalStories = try await stories
     let focus = try await calculateEventFocus(events: canonicalEvents, stories: canonicalStories, units: units)
-    try await writeList(_EventList.self, to: url) { locale in
+    return try await writeList(_EventList.self, to: url) { locale in
         async let events = locale == .jp ? canonicalEvents : source.data("events", locale: locale)
         async let regionalStories = locale == .jp ? canonicalStories : source.data("eventStories", locale: locale)
         async let bonuses = source.data("eventDeckBonuses", locale: locale)

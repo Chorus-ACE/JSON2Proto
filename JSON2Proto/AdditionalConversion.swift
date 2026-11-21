@@ -80,7 +80,19 @@ func convertFixtureArray(fixtures: Data, genres: Data, subgenres: Data, blueprin
 
 private extension Int32 { var int: Int { Int(self) } }
 
-func convertSongArray(musics: Data, tags: Data, charts: Data, artists: Data, vocals: Data, outside: Data, characters: Data, conditions: Data, categories: Data = Data("[]".utf8), originals: Data = Data("[]".utf8), variants: Data = Data("[]".utf8)) throws -> [_Song] {
+func songFocusByID(from events: [_Event]) -> [Int: EventFocus] {
+    var candidates: [Int: Set<EventFocus>] = [:]
+    for event in events where event.hasFocusCharacterID && event.hasFocusCharacterIndex {
+        let focus = EventFocus(characterID: event.focusCharacterID, index: event.focusCharacterIndex)
+        for songID in event.musicIds {
+            candidates[Int(songID), default: []].insert(focus)
+        }
+    }
+    // A song tied to several distinct focus rotations has no single label.
+    return candidates.compactMapValues { $0.count == 1 ? $0.first : nil }
+}
+
+func convertSongArray(musics: Data, tags: Data, charts: Data, artists: Data, vocals: Data, outside: Data, characters: Data, conditions: Data, categories: Data = Data("[]".utf8), originals: Data = Data("[]".utf8), variants: Data = Data("[]".utf8), focus: [Int: EventFocus] = [:]) throws -> [_Song] {
     let rows = try jsonRows(musics, table: "musics")
     _ = try indexed(rows, key: "id", table: "musics")
     let tags = try Dictionary(grouping: jsonRows(tags, table: "musicTags")) { $0["musicId"].intValue }
@@ -107,6 +119,13 @@ func convertSongArray(musics: Data, tags: Data, charts: Data, artists: Data, voc
         // Normalize legacy upper-case ID spellings to the schema's canonical JSON names.
         for key in ["liveStage", "releaseCondition"] where row[key + "Id"] == .null { row[key + "Id"] = row[key + "ID"] }
         var song = try decode(row, as: _Song.self)
+        if let focus = focus[song.id.int] {
+            song.focusCharacterID = focus.characterID
+            song.focusCharacterIndex = focus.index
+        } else {
+            song.clearFocusCharacterID()
+            song.clearFocusCharacterIndex()
+        }
         song.originalVideoLinks = (originals[song.id.int] ?? []).compactMap { $0["videoLink"].string }
         song.assetVariants = try (vocals[song.id.int] ?? []).flatMap { vocal in
             try (variants[vocal["id"].intValue] ?? []).map { try decode($0, as: _MusicAssetVariant.self) }
@@ -200,7 +219,7 @@ func convertMusicMetaArray(_ data: Data) throws -> [_MusicMeta] {
     }
 }
 
-func convertAdditionalLists(to output: URL, source: MasterDataSource) async throws {
+func convertAdditionalLists(to output: URL, source: MasterDataSource, songFocus: [Int: EventFocus]) async throws {
     try await convertLiveTitleLists(to: output, source: source)
     try await writeList(_StickerList.self, to: output.appending(path: "sticker.proto")) { locale in
         try await convertRows(source.data("stamps", locale: locale), table: "stamps", as: _Sticker.self)
@@ -243,7 +262,7 @@ func convertAdditionalLists(to output: URL, source: MasterDataSource) async thro
         async let categories = locale == .jp ? source.data("musicCategories", locale: locale) : Data("[]".utf8)
         async let originals = source.data("musicOriginals", locale: locale)
         async let variants = source.data("musicAssetVariants", locale: locale)
-        return try await convertSongArray(musics: musics, tags: tags, charts: charts, artists: artists, vocals: vocals, outside: outside, characters: characters, conditions: conditions, categories: categories, originals: originals, variants: variants)
+        return try await convertSongArray(musics: musics, tags: tags, charts: charts, artists: artists, vocals: vocals, outside: outside, characters: characters, conditions: conditions, categories: categories, originals: originals, variants: variants, focus: songFocus)
     }
     var songs = try _SongList(serializedBytes: Data(contentsOf: songURL))
     let outsideURL = output.appending(path: "outside.tmp")

@@ -11,7 +11,7 @@ lists. Each file contains all five regions (`tc` corresponds to SekaiKit's `tw`)
 | `character.proto` | `characterProfiles.json`, `gameCharacters.json`, `gameCharacterUnits.json` |
 | `event.proto` | `events.json`, `eventDeckBonuses.json`, `eventCards.json`, `eventMusics.json`, `eventStories.json`, JP `gameCharacterUnits.json` |
 | `card.proto` | `cards`, `cardRarities`, `masterLessons`, `cardEpisodes`, `cardMysekaiCanvasBonuses` |
-| `song.proto` | `musics`, `musicTags`, `musicDifficulties`, JP/EN `musicArtists`, `musicVocals`, `outsideCharacters`, `gameCharacters`, `releaseConditions`, `musicOriginals`, `musicAssetVariants`, JP `musicCategories`; shared `music_metas.json` |
+| `song.proto` | `musics`, `musicTags`, `musicDifficulties`, JP/EN `musicArtists`, `musicVocals`, `outsideCharacters`, `gameCharacters`, `releaseConditions`, `musicOriginals`, `musicAssetVariants`, JP `musicCategories`; shared `music_metas.json`; canonical focus and song associations from JP event conversion |
 | `fixture.proto` | `mysekaiFixtures`, both genre tables, `mysekaiBlueprints`, `mysekaiBlueprintMysekaiMaterialCosts`, `mysekaiMaterials` |
 | `sticker.proto` | `stamps.json` |
 | `comic.proto` | Comic records in `tips.json` |

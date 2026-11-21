@@ -7,6 +7,27 @@ import SwiftyJSON
 final class AdditionalConversionTests: XCTestCase {
     private func data(_ string: String) -> Data { Data(string.utf8) }
 
+    func testSongFocusUsesCanonicalEventAssociations() throws {
+        let focus = songFocusByID(from: [
+            .with { $0.focusCharacterID = 17; $0.focusCharacterIndex = 7; $0.musicIds = [761, 761, 764] },
+            .with { $0.musicIds = [762] },
+            .with { $0.focusCharacterID = 17; $0.focusCharacterIndex = 6; $0.musicIds = [764] }
+        ])
+        let songs = try convertSongArray(
+            musics: data(#"[{"id":761},{"id":762},{"id":763},{"id":764}]"#),
+            tags: data("[]"), charts: data("[]"), artists: data("[]"),
+            vocals: data("[]"), outside: data("[]"), characters: data("[]"), conditions: data("[]"),
+            focus: focus
+        )
+        let decoded = try _SongList(serializedBytes: _SongList.with { $0.en = songs }.serializedData())
+        XCTAssertEqual(decoded.en[0].focusCharacterID, 17)
+        XCTAssertEqual(decoded.en[0].focusCharacterIndex, 7)
+        for song in decoded.en.dropFirst() {
+            XCTAssertFalse(song.hasFocusCharacterID)
+            XCTAssertFalse(song.hasFocusCharacterIndex)
+        }
+    }
+
     func testSongVideoJoinsAndModernJapaneseCategories() throws {
         let songs = try convertSongArray(
             musics: data(#"[{"id":8,"title":"Song"}]"#), tags: data("[]"), charts: data("[]"), artists: data("[]"),
