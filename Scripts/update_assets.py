@@ -5,6 +5,7 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -30,7 +31,9 @@ REPOSITORIES = {
     for locale, suffix in (("jp", ""), ("en", "-en"), ("tc", "-tc"), ("cn", "-cn"), ("kr", "-kr"))
 }
 ASSETS = ("honor", "virtual_live", "gacha", "character", "event", "card", "song", "sticker", "comic", "skill", "release_condition", "fixture", "episode")
-EXTERNAL_SOURCES = {"shared/music_metas.json": "https://storage.sekai.best/sekai-best-assets/music_metas.json"}
+MUSIC_META = "shared/music_metas.json"
+PUBLISHED_SONG = "shared/published_song.proto"
+EXTERNAL_SOURCES = {MUSIC_META: "https://storage.sekai.best/sekai-best-assets/music_metas.json"}
 STATE_VERSION = 3
 
 
@@ -122,17 +125,33 @@ def output(name, value):
             file.write(f"{name}={value}\n")
 
 
+def external_snapshot(name, url, published):
+    try:
+        data = fetch(url)
+        rows = json.loads(data)
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("Expected a nonempty external array")
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        if name != MUSIC_META:
+            raise
+        print(f"::warning::{url} unavailable ({error}). Reusing published chart statistics from song.aar.")
+        # The published archive survives Actions cache eviction. Pin its bytes
+        # just like a live download so conversion cannot read a different version.
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["aa", "extract", "-i", str(Path(published) / "song.aar"),
+                            "-d", directory, "-include-regex", r"^song\.proto$", "-include-type", "f"], check=True)
+            data = (Path(directory) / "song.proto").read_bytes()
+        if not data:
+            raise ValueError("Empty published song.proto")
+        name, url = PUBLISHED_SONG, "published/song.aar"
+    return name, {"url": url, "sha256": hashlib.sha256(data).hexdigest(), "data": base64.b64encode(data).decode()}
+
+
 def check(args):
     with ThreadPoolExecutor(max_workers=5) as pool:
         sources = dict(zip(REPOSITORIES, pool.map(source_snapshot, REPOSITORIES)))
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    external = {}
-    for name, url in EXTERNAL_SOURCES.items():
-        data = fetch(url)
-        if not isinstance(json.loads(data), list):
-            raise ValueError(f"Expected external array: {url}")
-        # Keep the exact checked bytes: the external host has no immutable revisions.
-        external[name] = {"url": url, "sha256": hashlib.sha256(data).hexdigest(), "data": base64.b64encode(data).decode()}
+    external = dict(external_snapshot(name, url, args.published) for name, url in EXTERNAL_SOURCES.items())
     snapshot = {"converter": revision, "sources": sources, "external": external}
     write_json(args.snapshot, snapshot)
     try:
@@ -160,7 +179,7 @@ def download_one(source, name, destination):
 def download(args):
     snapshot = read_json(args.snapshot)
     for name, item in snapshot.get("external", {}).items():
-        if name not in EXTERNAL_SOURCES:
+        if name not in EXTERNAL_SOURCES and name != PUBLISHED_SONG:
             raise ValueError(f"Unknown external source: {name}")
         data = base64.b64decode(item["data"], validate=True)
         if hashlib.sha256(data).hexdigest() != item["sha256"]:
@@ -168,6 +187,9 @@ def download(args):
         destination = Path(args.input) / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
+        if name in (MUSIC_META, PUBLISHED_SONG):
+            other = MUSIC_META if name == PUBLISHED_SONG else PUBLISHED_SONG
+            (Path(args.input) / other).unlink(missing_ok=True)
     with ThreadPoolExecutor(max_workers=5) as pool:
         tasks = [
             pool.submit(download_one, source, name, Path(args.input) / locale / name)

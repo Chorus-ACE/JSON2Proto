@@ -118,6 +118,25 @@ final class AdditionalConversionTests: XCTestCase {
         XCTAssertFalse(row.gachaInformation.hasSummary)
     }
 
+    func testPublishedStatisticsFallback() throws {
+        let input = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let shared = input.appending(path: "shared")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: input) }
+        let fallback = shared.appending(path: "published_song.proto")
+        try _SongList().serializedData().write(to: fallback)
+        XCTAssertThrowsError(try loadMusicMeta(from: input))
+        let row = #"{"music_id":1,"difficulty":"master","music_time":120.5,"base_score":1.25,"fever_score":0,"event_rate":100}"#
+        let stats = try convertMusicMetaArray(data("[" + row + "]"))
+        var songs = _SongList()
+        songs.musicMeta = stats
+        try songs.serializedData().write(to: fallback)
+        XCTAssertEqual(try loadMusicMeta(from: input), stats)
+        try data("[" + row + "]").write(to: shared.appending(path: "music_metas.json"))
+        try Data().write(to: fallback)
+        XCTAssertEqual(try loadMusicMeta(from: input), stats)
+    }
+
     func testStatisticsRequireCompleteFiniteValuesAndUniqueChartKeys() throws {
         let row = #"{"music_id":1,"difficulty":"master","music_time":120.5,"base_score":1.25,"fever_score":0,"event_rate":100}"#
         let result = try convertMusicMetaArray(data("[" + row + "]"))

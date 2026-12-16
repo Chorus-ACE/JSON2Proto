@@ -198,6 +198,19 @@ func convertEpisodeArray(events: Data, units: Data, cards: Data, locale: MasterL
     return result
 }
 
+func loadMusicMeta(from input: URL) throws -> [_MusicMeta] {
+    let json = input.appending(path: "shared/music_metas.json")
+    if FileManager.default.fileExists(atPath: json.path) {
+        return try convertMusicMetaArray(Data(contentsOf: json))
+    }
+    let published = try Data(contentsOf: input.appending(path: "shared/published_song.proto"))
+    let stats = try _SongList(serializedBytes: published).musicMeta
+    guard !stats.isEmpty else {
+        throw ConversionError.invalidRecord("music_metas", 0, "Missing published chart statistics")
+    }
+    return stats
+}
+
 func convertMusicMetaArray(_ data: Data) throws -> [_MusicMeta] {
     var keys: Set<String> = []
     return try jsonRows(data, table: "music_metas").map { row in
@@ -271,15 +284,14 @@ func convertAdditionalLists(to output: URL, source: MasterDataSource, songFocus:
     }
     songs.outsideCharacters = try _VocalistList(serializedBytes: Data(contentsOf: outsideURL))
     try FileManager.default.removeItem(at: outsideURL)
-    let metaData: Data
-    if let input = source.inputFolder { metaData = try Data(contentsOf: input.appending(path: "shared/music_metas.json")) }
-    else {
+    if let input = source.inputFolder {
+        songs.musicMeta = try loadMusicMeta(from: input)
+    } else {
         let url = URL(string: "https://storage.sekai.best/sekai-best-assets/music_metas.json")!
         let (data, response) = try await URLSession.shared.data(from: url)
         guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw ConversionError.invalidResponse(url, (response as? HTTPURLResponse)?.statusCode ?? 0) }
-        metaData = data
+        songs.musicMeta = try convertMusicMetaArray(data)
     }
-    songs.musicMeta = try convertMusicMetaArray(metaData)
     try songs.serializedData().write(to: songURL, options: .atomic)
     let episodeURL = output.appending(path: "episode.proto")
     try await writeList(_EpisodeList.self, to: episodeURL) { locale in

@@ -28,7 +28,7 @@ swift test
 
 For reproducible offline conversions, pass `--input-folder master-data/`. That
 folder must contain `jp/`, `en/`, `tc/`, `cn/`, and `kr/`, each containing all of
-the applicable source tables above, plus `shared/music_metas.json` at the input root. A failed download, invalid table, duplicate entity ID,
+the applicable source tables above, plus `shared/music_metas.json` or the published fallback described below. A failed regional download, invalid table, duplicate entity ID,
 or missing character join fails conversion instead of publishing partial data.
 
 The Update Assets workflow runs tests, builds, converts, and publishes only
@@ -125,9 +125,11 @@ Rate rows without a source ID remain present; the client assigns a negative one-
 display identity. Fractional skill durations and composer/arranger/lyricist credits are preserved.
 
 External statistics currently use `https://storage.sekai.best/sekai-best-assets/music_metas.json`.
-If that host returns 403 or fails, the scheduled run fails without publishing partial assets or advancing
-its success state. Offline conversion accepts an explicitly supplied `shared/music_metas.json`; it never
-silently substitutes empty or fabricated statistics. Verification samples must not be published.
+If the download fails or the response cannot be parsed as a nonempty JSON array, the workflow
+warns and pins the published `song.aar` payload as `shared/published_song.proto`. Offline conversion
+reuses only its chart statistics and fails if they are missing. New charts may lack statistics
+until the source recovers. Each check retries the live source, and switching back to JSON triggers
+conversion even when regional tables are unchanged. Verification samples must not be published.
 
 The client requires these new archives before release. Updating source code alone does not publish them.
 For conversion-to-client parity checks, set both `SEKAI_ADDITIONAL_PROTOBUF_ASSETS` to the archive directory

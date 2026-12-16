@@ -191,6 +191,32 @@ class AdditionalSourceTests(unittest.TestCase):
         self.assertTrue({"musicOriginals", "musicAssetVariants", "mysekaiCharacterTalkFixtureCommons", "mysekaiCharacterTalkFixtureCommonMysekaiFixtureGroups", "mysekaiCharacterTalkFixtureCommonTweetGroups", "mysekaiCharacterTalkTweets"}.issubset(update.TABLES))
         self.assertIn("shared/music_metas.json", update.EXTERNAL_SOURCES)
 
+    def test_music_meta_outage_and_recovery_replace_stale_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = argparse.Namespace(snapshot=root / "snapshot.json", input=root / "input")
+
+            def extract(command, check):
+                self.assertEqual(command[:4], ["aa", "extract", "-i", str(root / "song.aar")])
+                (Path(command[5]) / "song.proto").write_bytes(b"published")
+
+            def stage():
+                external = dict([update.external_snapshot(update.MUSIC_META, "https://example.test", root)])
+                snapshot = {"converter": "c", "sources": {}, "external": external}
+                update.write_json(args.snapshot, snapshot)
+                update.download(args)
+                return update.fingerprint(snapshot)
+
+            with patch.object(update, "fetch", side_effect=[OSError("403 Forbidden"), b"[]", b"html", b'[{"music_id":1}]']), \
+                 patch.object(update.subprocess, "run", side_effect=extract):
+                cached = stage()
+                self.assertEqual(cached, stage())
+                self.assertEqual(cached, stage())
+                self.assertEqual((args.input / update.PUBLISHED_SONG).read_bytes(), b"published")
+                self.assertNotEqual(cached, stage())
+                self.assertFalse((args.input / update.PUBLISHED_SONG).exists())
+                self.assertTrue((args.input / update.MUSIC_META).exists())
+
     def test_external_changes_are_fingerprinted_and_exact_bytes_downloaded(self):
         import base64
         data = b'[{"music_id":1}]'
