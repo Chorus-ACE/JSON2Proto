@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -34,7 +35,14 @@ class UpdateAssetsTests(unittest.TestCase):
         }
         self.state = {"inputs": update.fingerprint(self.snapshot), "artifacts": update.artifact_hashes(self.published), "protobuf": update.protobuf_hashes(self.generated)}
 
-    def archive(self, command, check):
+    def archive(self, command, check, **kwargs):
+        if command[:2] == ["aa", "extract"]:
+            data = Path(command[3]).read_bytes()
+            if not data.startswith(b"new archive:"):
+                raise subprocess.CalledProcessError(1, command)
+            target = Path(command[5]) / Path(command[3]).with_suffix(".proto").name
+            target.write_bytes(data.removeprefix(b"new archive:"))
+            return
         self.assertEqual(command[:2], ["aa", "archive"])
         self.assertTrue(check)
         Path(command[5]).write_bytes(b"new archive:" + Path(command[3]).read_bytes())
@@ -96,7 +104,7 @@ class UpdateAssetsTests(unittest.TestCase):
         (self.generated / "card.proto").write_bytes(b"changed cards")
         with patch.object(update.subprocess, "run", side_effect=self.archive) as run:
             self.assertEqual(update.prepare_assets(self.generated, self.published, self.state), ["card"])
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_count, 2)
         self.assertEqual((self.published / "card.aar").read_bytes(), b"new archive:changed cards")
         self.assertFalse((self.published / "card.proto").exists())
         self.assertEqual((self.published / "event.aar").read_bytes(), b"original archive")
@@ -104,8 +112,7 @@ class UpdateAssetsTests(unittest.TestCase):
     def test_missing_and_changed_archives_are_repaired(self):
         (self.published / "card.aar").unlink()
         (self.published / "event.aar").write_bytes(b"unexpected edit")
-        with patch.object(update, "archived_protobuf_hash", return_value=None), \
-             patch.object(update.subprocess, "run", side_effect=self.archive):
+        with patch.object(update.subprocess, "run", side_effect=self.archive):
             self.assertEqual(update.prepare_assets(self.generated, self.published, self.state), ["event", "card"])
 
     def test_incomplete_conversion_is_rejected_before_any_staging(self):
@@ -170,6 +177,71 @@ class UpdateAssetsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 update.download_one(source, "cards.json", destination)
         self.assertEqual(destination.read_bytes(), data)
+
+    def test_isolation_tracks_available_files_when_a_table_and_external_source_are_missing(self):
+        args = argparse.Namespace(state=self.root / "state", snapshot=self.root / "snapshot",
+                                  published=self.published, force=False, isolate=True)
+        commit = {"sha": "commit", "commit": {"tree": {"sha": "tree"}}}
+        tree = {"tree": [{"path": f"{table}.json", "type": "blob", "sha": table}
+                         for table in update.TABLES if table != "stamps"]}
+        with patch.object(update, "REPOSITORIES", {"kr": "repo"}), \
+             patch.object(update, "fetch", side_effect=[json.dumps(commit), json.dumps(tree)]), \
+             patch.object(update, "external_snapshot", side_effect=FileNotFoundError("song.aar")), \
+             patch.object(update.subprocess, "check_output", return_value="revision"):
+            update.check(args)
+        snapshot = update.read_json(args.snapshot)
+        self.assertFalse(snapshot["external"])
+        files = snapshot["sources"]["kr"]["files"]
+        self.assertNotIn("stamps.json", files)
+        self.assertIn("tips.json", files)
+
+    def test_isolated_download_excludes_failed_and_stale_files(self):
+        args = argparse.Namespace(snapshot=self.root / "snapshot", input=self.root / "input", isolate=True)
+        good = b"[]"
+        sha = hashlib.sha1(b"blob 2\0" + good).hexdigest()
+        source = {"repository": "repo", "commit": "commit", "files": {
+            "cards.json": sha, "tips.json": sha, "events.json": sha}}
+        update.write_json(args.snapshot, {"sources": {"jp": source}})
+
+        def fetch(url):
+            if url.endswith("/events.json"):
+                raise OSError("offline")
+            return good if url.endswith("/tips.json") else b"checksum mismatch"
+
+        with patch.object(update, "fetch", side_effect=fetch):
+            update.download(args)
+            self.assertEqual(list((args.input / "jp").iterdir()), [args.input / "jp/tips.json"])
+            with self.assertRaises(FileExistsError):
+                update.download(args)
+
+    def test_converter_and_archive_failures_preserve_previous_assets_and_allow_later_updates(self):
+        args = argparse.Namespace(converter="converter", input="input", generated=self.root / "output",
+                                  published=self.published)
+
+        def run(command, check, **kwargs):
+            if command[0] == "converter":
+                name = command[-1]
+                (args.generated / f"{name}.proto").write_bytes(b"updated")
+                if name == "event":
+                    raise subprocess.CalledProcessError(1, command)
+            elif command[1] == "archive" and Path(command[3]).stem == "card":
+                Path(command[5]).write_bytes(b"partial")
+                raise subprocess.CalledProcessError(1, command)
+            elif command[1] == "archive" and Path(command[3]).stem == "song":
+                Path(command[5]).write_bytes(b"unreadable")
+            else:
+                self.archive(command, check, **kwargs)
+
+        with patch.object(update.subprocess, "run", side_effect=run):
+            changed, failed = update.convert_independently(args, self.state)
+        self.assertEqual(failed, ["event", "card", "song"])
+        self.assertEqual(changed, [name for name in update.ASSETS if name not in failed])
+        for name in failed:
+            self.assertEqual((self.published / f"{name}.aar").read_bytes(), b"original archive")
+            self.assertFalse((args.generated / f"{name}.proto").exists())
+        self.assertEqual((self.published / "episode.aar").read_bytes(), b"new archive:updated")
+        with self.assertRaises(ValueError):
+            update.record(args)
 
     def test_check_recovers_from_corrupt_cache_and_emits_skip_output(self):
         state_path = self.root / "state.json"

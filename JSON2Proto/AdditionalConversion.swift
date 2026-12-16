@@ -80,12 +80,11 @@ func convertFixtureArray(fixtures: Data, genres: Data, subgenres: Data, blueprin
 
 private extension Int32 { var int: Int { Int(self) } }
 
-func songFocusByID(from events: [_Event]) -> [Int: EventFocus] {
+func songFocusByID(focus: [Int: EventFocus], musics: Data) throws -> [Int: EventFocus] {
     var candidates: [Int: Set<EventFocus>] = [:]
-    for event in events where event.hasFocusCharacterID && event.hasFocusCharacterIndex {
-        let focus = EventFocus(characterID: event.focusCharacterID, index: event.focusCharacterIndex)
-        for songID in event.musicIds {
-            candidates[Int(songID), default: []].insert(focus)
+    for row in try jsonRows(musics, table: "eventMusics") {
+        if let value = focus[row["eventId"].intValue] {
+            candidates[row["musicId"].intValue, default: []].insert(value)
         }
     }
     // A song tied to several distinct focus rotations has no single label.
@@ -232,23 +231,34 @@ func convertMusicMetaArray(_ data: Data) throws -> [_MusicMeta] {
     }
 }
 
-func convertAdditionalLists(to output: URL, source: MasterDataSource, songFocus: [Int: EventFocus]) async throws {
-    try await convertLiveTitleLists(to: output, source: source)
-    try await writeList(_StickerList.self, to: output.appending(path: "sticker.proto")) { locale in
+func convertStickerList(to url: URL, source: MasterDataSource) async throws {
+    try await writeList(_StickerList.self, to: url) { locale in
         try await convertRows(source.data("stamps", locale: locale), table: "stamps", as: _Sticker.self)
     }
-    try await writeList(_ComicList.self, to: output.appending(path: "comic.proto")) { locale in
+}
+
+func convertComicList(to url: URL, source: MasterDataSource) async throws {
+    try await writeList(_ComicList.self, to: url) { locale in
         let rows = try await jsonRows(source.data("tips", locale: locale), table: "tips")
         _ = try indexed(rows, key: "id", table: "tips")
         return try rows.filter { $0["assetbundleName"].string?.hasPrefix("comic_") == true }.map { try decode($0, as: _Comic.self) }
     }
-    try await writeList(_SkillList.self, to: output.appending(path: "skill.proto")) { locale in
+}
+
+func convertSkillList(to url: URL, source: MasterDataSource) async throws {
+    try await writeList(_SkillList.self, to: url) { locale in
         try await convertRows(source.data("skills", locale: locale), table: "skills", as: _Skill.self)
     }
-    try await writeList(_ReleaseConditionList.self, to: output.appending(path: "release_condition.proto")) { locale in
+}
+
+func convertReleaseConditionList(to url: URL, source: MasterDataSource) async throws {
+    try await writeList(_ReleaseConditionList.self, to: url) { locale in
         try await convertRows(source.data("releaseConditions", locale: locale), table: "releaseConditions", as: _ReleaseCondition.self)
     }
-    try await writeList(_FixtureList.self, to: output.appending(path: "fixture.proto")) { locale in
+}
+
+func convertFixtureList(to url: URL, source: MasterDataSource) async throws {
+    try await writeList(_FixtureList.self, to: url) { locale in
         async let fixtures = source.data("mysekaiFixtures", locale: locale)
         async let genres = source.data("mysekaiFixtureMainGenres", locale: locale)
         async let subgenres = source.data("mysekaiFixtureSubGenres", locale: locale)
@@ -262,6 +272,15 @@ func convertAdditionalLists(to output: URL, source: MasterDataSource, songFocus:
         async let tweets = source.data("mysekaiCharacterTalkTweets", locale: locale)
         return try await convertFixtureArray(fixtures: fixtures, genres: genres, subgenres: subgenres, blueprints: blueprints, costs: costs, materials: materials, dialogueRules: dialogueRules, fixtureGroups: fixtureGroups, tweetGroups: tweetGroups, tweets: tweets, characterUnits: characterUnits)
     }
+}
+
+func convertSongList(to output: URL, source: MasterDataSource) async throws {
+    async let events = source.data("events", locale: .jp)
+    async let stories = source.data("eventStories", locale: .jp)
+    async let units = source.data("gameCharacterUnits", locale: .jp)
+    async let links = source.data("eventMusics", locale: .jp)
+    let focus = try await calculateEventFocus(events: events, stories: stories, units: units)
+    let songFocus = try await songFocusByID(focus: focus, musics: links)
     let songURL = output.appending(path: "song.proto")
     try await writeList(_SongList.self, to: songURL) { locale in
         async let musics = source.data("musics", locale: locale)
@@ -293,6 +312,9 @@ func convertAdditionalLists(to output: URL, source: MasterDataSource, songFocus:
         songs.musicMeta = try convertMusicMetaArray(data)
     }
     try songs.serializedData().write(to: songURL, options: .atomic)
+}
+
+func convertEpisodeList(to output: URL, source: MasterDataSource) async throws {
     let episodeURL = output.appending(path: "episode.proto")
     try await writeList(_EpisodeList.self, to: episodeURL) { locale in
         async let events = source.data("eventStories", locale: locale)

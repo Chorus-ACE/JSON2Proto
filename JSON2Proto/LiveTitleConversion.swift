@@ -27,12 +27,20 @@ func convertVirtualLiveArray(_ data: Data) throws -> [_VirtualLiveRecord] {
     }
 }
 func convertLiveTitleLists(to output: URL, source: MasterDataSource) async throws {
-    try await writeList(_HonorList.self, to: output.appending(path: "honor.proto")) { locale in
+    try await convertHonorList(to: output.appending(path: "honor.proto"), source: source)
+    try await convertVirtualLiveList(to: output.appending(path: "virtual_live.proto"), source: source)
+}
+
+func convertHonorList(to url: URL, source: MasterDataSource) async throws {
+    try await writeList(_HonorList.self, to: url) { locale in
         async let honors = source.data("honors", locale: locale)
         async let groups = source.data("honorGroups", locale: locale)
         return try await convertHonorArray(honors, groups: groups)
     }
-    try await writeList(_VirtualLiveList.self, to: output.appending(path: "virtual_live.proto")) { locale in
+}
+
+func convertVirtualLiveList(to url: URL, source: MasterDataSource) async throws {
+    try await writeList(_VirtualLiveList.self, to: url) { locale in
         try await convertVirtualLiveArray(source.data("virtualLives", locale: locale))
     }
 }

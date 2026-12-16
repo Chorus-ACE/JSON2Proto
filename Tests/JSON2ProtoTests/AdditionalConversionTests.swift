@@ -8,11 +8,13 @@ final class AdditionalConversionTests: XCTestCase {
     private func data(_ string: String) -> Data { Data(string.utf8) }
 
     func testSongFocusUsesCanonicalEventAssociations() throws {
-        let focus = songFocusByID(from: [
-            .with { $0.focusCharacterID = 17; $0.focusCharacterIndex = 7; $0.musicIds = [761, 761, 764] },
-            .with { $0.musicIds = [762] },
-            .with { $0.focusCharacterID = 17; $0.focusCharacterIndex = 6; $0.musicIds = [764] }
-        ])
+        let focus = try songFocusByID(focus: [
+            1: EventFocus(characterID: 17, index: 7),
+            3: EventFocus(characterID: 17, index: 6)
+        ], musics: data("""
+            [{"eventId":1,"musicId":761},{"eventId":1,"musicId":761},{"eventId":1,"musicId":764},
+             {"eventId":2,"musicId":762},{"eventId":3,"musicId":764}]
+            """))
         let songs = try convertSongArray(
             musics: data(#"[{"id":761},{"id":762},{"id":763},{"id":764}]"#),
             tags: data("[]"), charts: data("[]"), artists: data("[]"),

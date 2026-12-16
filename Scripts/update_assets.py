@@ -57,7 +57,7 @@ def fetch(url, *, api=False):
         return response.read()
 
 
-def source_snapshot(locale):
+def source_snapshot(locale, *, isolate=False):
     repository = REPOSITORIES[locale]
     base = f"https://api.github.com/repos/{repository}"
     commit = json.loads(fetch(f"{base}/commits/main", api=True))
@@ -69,6 +69,9 @@ def source_snapshot(locale):
     for table in TABLES + (("musicArtists",) if locale in ("jp", "en") else ()) + (("musicCategories",) if locale == "jp" else ()):
         name = f"{table}.json"
         if name not in blobs:
+            if isolate:
+                print(f"::warning::Missing source: {repository}/{name}")
+                continue
             raise ValueError(f"Missing source: {repository}/{name}")
         files[name] = blobs[name]
     return {"repository": repository, "commit": commit["sha"], "files": files}
@@ -147,11 +150,28 @@ def external_snapshot(name, url, published):
     return name, {"url": url, "sha256": hashlib.sha256(data).hexdigest(), "data": base64.b64encode(data).decode()}
 
 
+def isolated_source_snapshot(locale):
+    try:
+        return source_snapshot(locale, isolate=True)
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
+        print(f"::warning::Unavailable region {locale}: {error}")
+        return {"repository": REPOSITORIES[locale], "files": {}}
+
+
 def check(args):
+    isolate = getattr(args, "isolate", False)
     with ThreadPoolExecutor(max_workers=5) as pool:
-        sources = dict(zip(REPOSITORIES, pool.map(source_snapshot, REPOSITORIES)))
+        sources = dict(zip(REPOSITORIES, pool.map(isolated_source_snapshot if isolate else source_snapshot, REPOSITORIES)))
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    external = dict(external_snapshot(name, url, args.published) for name, url in EXTERNAL_SOURCES.items())
+    external = {}
+    for name, url in EXTERNAL_SOURCES.items():
+        try:
+            key, item = external_snapshot(name, url, args.published)
+            external[key] = item
+        except (OSError, subprocess.CalledProcessError, ValueError) as error:
+            if not isolate:
+                raise
+            print(f"::warning::Unavailable source {name}: {error}")
     snapshot = {"converter": revision, "sources": sources, "external": external}
     write_json(args.snapshot, snapshot)
     try:
@@ -176,27 +196,42 @@ def download_one(source, name, destination):
     destination.write_bytes(data)
 
 
+def download_external(name, item, root):
+    if name not in EXTERNAL_SOURCES and name != PUBLISHED_SONG:
+        raise ValueError(f"Unknown external source: {name}")
+    data = base64.b64decode(item["data"], validate=True)
+    if hashlib.sha256(data).hexdigest() != item["sha256"]:
+        raise ValueError(f"External checksum mismatch: {name}")
+    destination = root / name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(data)
+    if name in (MUSIC_META, PUBLISHED_SONG):
+        other = MUSIC_META if name == PUBLISHED_SONG else PUBLISHED_SONG
+        (root / other).unlink(missing_ok=True)
+
+
 def download(args):
     snapshot = read_json(args.snapshot)
-    for name, item in snapshot.get("external", {}).items():
-        if name not in EXTERNAL_SOURCES and name != PUBLISHED_SONG:
-            raise ValueError(f"Unknown external source: {name}")
-        data = base64.b64decode(item["data"], validate=True)
-        if hashlib.sha256(data).hexdigest() != item["sha256"]:
-            raise ValueError(f"External checksum mismatch: {name}")
-        destination = Path(args.input) / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(data)
-        if name in (MUSIC_META, PUBLISHED_SONG):
-            other = MUSIC_META if name == PUBLISHED_SONG else PUBLISHED_SONG
-            (Path(args.input) / other).unlink(missing_ok=True)
+    root = Path(args.input)
+    isolate = getattr(args, "isolate", False)
+    if isolate:
+        # A failed fetch must never expose a previous run's table to Swift.
+        root.mkdir(parents=True, exist_ok=False)
     with ThreadPoolExecutor(max_workers=5) as pool:
-        tasks = [
-            pool.submit(download_one, source, name, Path(args.input) / locale / name)
+        tasks = {
+            pool.submit(download_one, source, name, root / locale / name): root / locale / name
             for locale, source in snapshot["sources"].items() for name in source["files"]
-        ]
-        for task in tasks:
-            task.result()
+        }
+        for name, item in snapshot.get("external", {}).items():
+            tasks[pool.submit(download_external, name, item, root)] = root / name
+        for task, path in tasks.items():
+            try:
+                task.result()
+            except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
+                if not isolate or not path.is_relative_to(root) or ".." in path.parts:
+                    raise
+                path.unlink(missing_ok=True)
+                print(f"::warning::Unable to download {path}: {error}")
 
 
 def archived_protobuf_hash(archive, name):
@@ -212,37 +247,68 @@ def archived_protobuf_hash(archive, name):
         return file_hash(Path(directory) / f"{name}.proto")
 
 
+def prepare_asset(name, generated, published, state):
+    binary = generated / f"{name}.proto"
+    digest = file_hash(binary)
+    if not digest:
+        raise ValueError(f"Missing or empty {binary}")
+    archive = published / f"{name}.aar"
+    current = file_hash(archive)
+    previous = None
+    if current:
+        if current == state.get("artifacts", {}).get(archive.name):
+            previous = state.get("protobuf", {}).get(binary.name)
+        if not previous:
+            previous = archived_protobuf_hash(archive, name)
+    changed = digest != previous
+    if changed:
+        # A compressor failure must leave the published archive intact.
+        with tempfile.TemporaryDirectory(dir=published) as directory:
+            staged = Path(directory) / archive.name
+            subprocess.run(["aa", "archive", "-i", str(binary), "-o", str(staged)], check=True)
+            if archived_protobuf_hash(staged, name) != digest:
+                raise ValueError(f"Archive verification failed: {archive}")
+            staged.replace(archive)
+    return changed
+
+
 def prepare_assets(generated, published, state=None):
     generated, published = Path(generated), Path(published)
-    # Validate every output before touching the checkout used for publication.
-    hashes = protobuf_hashes(generated)
-    if any(value is None for value in hashes.values()):
+    if not all(protobuf_hashes(generated).values()):
         raise ValueError("Conversion did not produce all required nonempty Protobuf files")
-    changed = []
-    for name in ASSETS:
-        archive = published / f"{name}.aar"
-        archive_hash = file_hash(archive)
-        expected_archive = (state or {}).get("artifacts", {}).get(f"{name}.aar")
-        previous_content = None
-        if archive_hash is not None:
-            if archive_hash == expected_archive:
-                previous_content = (state or {}).get("protobuf", {}).get(f"{name}.proto")
-            if previous_content is None:
-                previous_content = archived_protobuf_hash(archive, name)
-        binary_changed = hashes[f"{name}.proto"] != previous_content
-        if binary_changed:
-            subprocess.run(["aa", "archive", "-i", str(generated / f"{name}.proto"), "-o", str(archive)], check=True)
-            if file_hash(archive) is None:
-                raise ValueError(f"Archive was not created: {archive}")
-            changed.append(name)
-    # Only remove legacy raw binaries once all archives have been prepared.
+    changed = [name for name in ASSETS if prepare_asset(name, generated, published, state or {})]
+    remove_legacy_files(published, changed)
+    return changed
+
+
+def remove_legacy_files(published, changed):
     for name in ASSETS:
         legacy = published / f"{name}.proto"
         if legacy.exists():
             legacy.unlink()
             if name not in changed:
                 changed.append(name)
-    return changed
+
+
+def convert_independently(args, state):
+    generated, published = Path(args.generated), Path(args.published)
+    generated.mkdir(parents=True, exist_ok=False)
+    changed, failed = [], []
+    for name in ASSETS:
+        try:
+            # Separate processes also isolate fatal Swift decoding errors.
+            subprocess.run([args.converter, str(generated), "--input-folder", args.input, "--asset", name], check=True)
+            if prepare_asset(name, generated, published, state or {}):
+                changed.append(name)
+        except (subprocess.CalledProcessError, OSError, ValueError) as error:
+            # Some multi-step conversions write intermediate Protobuf first.
+            (generated / f"{name}.proto").unlink(missing_ok=True)
+            failed.append(name)
+            print(f"::error title={name}.aar::{error}", flush=True)
+    # Delay legacy cleanup until every conversion has succeeded.
+    if not failed:
+        remove_legacy_files(published, changed)
+    return changed, failed
 
 
 def record(args):
@@ -263,13 +329,17 @@ def main():
     check_parser.add_argument("--snapshot", required=True)
     check_parser.add_argument("--published", required=True)
     check_parser.add_argument("--force", action="store_true", default=os.environ.get("FORCE_UPDATE") == "true")
+    check_parser.add_argument("--isolate", action="store_true")
     download_parser = commands.add_parser("download")
     download_parser.add_argument("--snapshot", required=True)
     download_parser.add_argument("--input", required=True)
+    download_parser.add_argument("--isolate", action="store_true")
     prepare_parser = commands.add_parser("prepare")
     prepare_parser.add_argument("--generated", required=True)
     prepare_parser.add_argument("--published", required=True)
     prepare_parser.add_argument("--state")
+    prepare_parser.add_argument("--converter")
+    prepare_parser.add_argument("--input")
     record_parser = commands.add_parser("record")
     record_parser.add_argument("--snapshot", required=True)
     record_parser.add_argument("--state", required=True)
@@ -287,7 +357,13 @@ def main():
                 state = None
         except (FileNotFoundError, ValueError):
             state = None
-        changed = prepare_assets(args.generated, args.published, state)
+        if args.converter:
+            if not args.input:
+                parser.error("--converter requires --input")
+            changed, failed = convert_independently(args, state)
+            output("failed", ",".join(failed))
+        else:
+            changed = prepare_assets(args.generated, args.published, state)
         output("changed", bool(changed))
         print("Changed assets: " + (", ".join(changed) or "none"))
     else:

@@ -11,8 +11,8 @@ lists. Each file contains all five regions (`tc` corresponds to SekaiKit's `tw`)
 | `character.proto` | `characterProfiles.json`, `gameCharacters.json`, `gameCharacterUnits.json` |
 | `event.proto` | `events.json`, `eventDeckBonuses.json`, `eventCards.json`, `eventMusics.json`, `eventStories.json`, JP `gameCharacterUnits.json` |
 | `card.proto` | `cards`, `cardRarities`, `masterLessons`, `cardEpisodes`, `cardMysekaiCanvasBonuses` |
-| `song.proto` | `musics`, `musicTags`, `musicDifficulties`, JP/EN `musicArtists`, `musicVocals`, `outsideCharacters`, `gameCharacters`, `releaseConditions`, `musicOriginals`, `musicAssetVariants`, JP `musicCategories`; shared `music_metas.json`; canonical focus and song associations from JP event conversion |
-| `fixture.proto` | `mysekaiFixtures`, both genre tables, `mysekaiBlueprints`, `mysekaiBlueprintMysekaiMaterialCosts`, `mysekaiMaterials` |
+| `song.proto` | `musics`, `musicTags`, `musicDifficulties`, JP/EN `musicArtists`, `musicVocals`, `outsideCharacters`, `gameCharacters`, `releaseConditions`, `musicOriginals`, `musicAssetVariants`, JP `musicCategories`; shared `music_metas.json`; JP `events`, `eventStories`, `gameCharacterUnits`, `eventMusics` for canonical focus |
+| `fixture.proto` | `mysekaiFixtures`, both genre tables, `mysekaiBlueprints`, `mysekaiBlueprintMysekaiMaterialCosts`, `mysekaiMaterials`, `gameCharacterUnits` and the four dialogue tables listed below |
 | `sticker.proto` | `stamps.json` |
 | `comic.proto` | Comic records in `tips.json` |
 | `skill.proto` | `skills.json`, including effects and level values |
@@ -28,8 +28,19 @@ swift test
 
 For reproducible offline conversions, pass `--input-folder master-data/`. That
 folder must contain `jp/`, `en/`, `tc/`, `cn/`, and `kr/`, each containing all of
-the applicable source tables above, plus `shared/music_metas.json` or the published fallback described below. A failed regional download, invalid table, duplicate entity ID,
-or missing character join fails conversion instead of publishing partial data.
+the applicable source tables above, plus `shared/music_metas.json` or the published fallback described below. Use `--asset song` (or another output basename) to convert just one archive.
+
+The workflow uses `--isolate` during source checks and downloads. It writes verified
+inputs to a fresh directory and runs each archive in its own converter process.
+Missing or invalid tables fail only the archives that read them. All five regions
+are required for each archive. For example, a missing regional `cardEpisodes`
+blocks cards and episodes, while a missing JP `eventCards` only blocks events.
+Songs read the JP focus inputs directly.
+
+Each changed archive is extracted and checked against the generated Protobuf
+before replacement. The workflow pushes successful updates first, then reports
+failed archives and leaves the last complete cache state intact for retry.
+Build, test and repository failures still affect the shared workflow.
 
 The Update Assets workflow runs tests, builds, converts, and publishes only
 the thirteen corresponding `.aar` archives to
