@@ -67,7 +67,13 @@ final class AdditionalConversionTests: XCTestCase {
         let songs = try convertSongArray(
             musics: data(#"[{"id":3,"infos":[{"title":"Song","creator":"Creator","composer":"Composer","lyricist":"Lyricist","arranger":"Arranger"}],"categories":[{"musicCategoryName":"mv"}],"publishedAt":0,"releaseConditionId":4}]"#),
             tags: data(#"[{"musicId":3,"musicTag":"future_category"}]"#),
-            charts: data(#"[{"musicId":3,"musicDifficulty":"master","playLevel":30,"totalNoteCount":100}]"#), artists: data("[]"),
+            charts: data(#"""
+            [
+                {"musicId":3,"musicDifficulty":"master","playLevel":30,"isPlus":true,"totalNoteCount":100},
+                {"musicId":3,"musicDifficulty":"expert","playLevel":30,"isPlus":false},
+                {"musicId":3,"musicDifficulty":"hard","playLevel":18}
+            ]
+            """#), artists: data("[]"),
             vocals: data(#"[{"id":9,"musicId":3,"musicVocalType":"future_vocal","characters":[{"characterId":2,"characterType":"outside_character"}],"releaseConditionId":4}]"#),
             outside: data(#"[{"id":2,"name":"Guest"}]"#), characters: data("[]"),
             conditions: data(#"[{"id":4,"sentence":"","releaseConditionType":"rank","releaseConditionTypeLevel":0}]"#))
@@ -80,6 +86,10 @@ final class AdditionalConversionTests: XCTestCase {
         XCTAssertTrue(song.hasPublishedAt)
         XCTAssertFalse(song.hasReleasedAt)
         XCTAssertEqual(song.charts[0].playLevel, 30)
+        XCTAssertTrue(song.charts[0].isPlus)
+        XCTAssertTrue(song.charts[1].hasIsPlus)
+        XCTAssertFalse(song.charts[1].isPlus)
+        XCTAssertFalse(song.charts[2].hasIsPlus)
         XCTAssertEqual(song.vocals[0].characters[0].name, "Guest")
         XCTAssertEqual(song.vocals[0].musicVocalType, "future_vocal")
         XCTAssertTrue(song.releaseCondition.hasSentence)

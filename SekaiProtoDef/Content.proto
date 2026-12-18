@@ -174,6 +174,7 @@ message _SongChart {
     string music_difficulty = 1;
     int32 play_level = 2;
     int32 total_note_count = 3;
+    optional bool is_plus = 4;
 }
 
 message _SongVocal {
