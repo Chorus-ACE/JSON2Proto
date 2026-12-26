@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   update:
-    runs-on: xcode-27
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v5.0.0
       - name: Test update checks
@@ -54,13 +54,13 @@ jobs:
         run: swift test
       - name: Build
         if: steps.sources.outputs.changed == 'true'
-        run: xcodebuild -project JSON2Proto.xcodeproj -scheme JSON2Proto -configuration Release -derivedDataPath ./build -destination "generic/platform=macOS" -skipPackagePluginValidation build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_STYLE=Manual DEVELOPMENT_TEAM=""
+        run: swift build -c release --product JSON2Proto
       - name: Convert and compress each archive independently
         if: steps.sources.outputs.changed == 'true'
         id: assets
         run: >-
           python3 Scripts/update_assets.py prepare
-          --converter ./build/Build/Products/Release/JSON2Proto --input master-data
+          --converter .build/release/JSON2Proto --input master-data
           --generated output --published published --state .asset-update-state/state.json
       - name: Commit and push changed assets
         if: github.ref == 'refs/heads/main' && steps.assets.outputs.changed == 'true'
