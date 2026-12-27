@@ -154,7 +154,7 @@ func convertSongArray(musics: Data, tags: Data, charts: Data, artists: Data, voc
     }
 }
 
-func convertEpisodeArray(events: Data, units: Data, cards: Data, locale: MasterLocale) throws -> [_Episode] {
+func convertEpisodeArray(events: Data, units: Data, cards: Data, cardRecords: Data, locale: MasterLocale) throws -> [_Episode] {
     var result: [_Episode] = []
     func append(_ row: JSON, parent: Int32, kind: String, chapter: String, bundle: String) throws {
         guard let id = row["id"].int32, let title = row["title"].string,
@@ -162,7 +162,8 @@ func convertEpisodeArray(events: Data, units: Data, cards: Data, locale: MasterL
             throw ConversionError.invalidRecord("episodes", row["id"].intValue, "Missing id, title or scenario")
         }
         var episode = _Episode.with {
-            $0.id = id; $0.parentID = parent; $0.kind = kind; $0.number = row["episodeNo"].int32 ?? row["seq"].int32 ?? 0
+            $0.id = id; $0.parentID = parent; $0.kind = kind
+            $0.number = row["episodeNo"].int32 ?? (kind == "card" ? cardEpisodeOrder(row) : row["seq"].int32) ?? 0
             $0.title = title; $0.chapterTitle = chapter; $0.scenarioID = scenario
             if let label = row["episodeNoLabel"].string { $0.numberLabel = label }
             if let characterID = row["gameCharacterId"].int32 { $0.gameCharacterID = characterID }
@@ -188,10 +189,19 @@ func convertEpisodeArray(events: Data, units: Data, cards: Data, locale: MasterL
             for row in chapter["episodes"].arrayValue { try append(row, parent: chapter["id"].int32Value, kind: "unit", chapter: chapter["title"].stringValue, bundle: chapter["assetbundleName"].stringValue) }
         }
     }
-    for row in try jsonRows(cards, table: "cardEpisodes") {
-        // Some master records are placeholders with no downloadable scenario.
-        guard let bundle = row["assetbundleName"].string, !bundle.isEmpty else { continue }
-        try append(row, parent: row["cardId"].int32Value, kind: "card", chapter: "", bundle: bundle)
+    let members = try indexed(jsonRows(cardRecords, table: "cards"), key: "id", table: "cards")
+    let stories = try jsonRows(cards, table: "cardEpisodes")
+    for row in stories {
+        guard let parent = row["cardId"].int32, let member = members[Int(parent)] else {
+            throw ConversionError.invalidRecord("cardEpisodes", row["id"].intValue, "Missing regional card")
+        }
+        // CN, TC and KR supply the bundle on the card rather than its episodes.
+        let explicit = row["assetbundleName"].stringValue
+        let bundle = explicit.isEmpty ? member["assetbundleName"].stringValue : explicit
+        guard !bundle.isEmpty else {
+            throw ConversionError.invalidRecord("cardEpisodes", row["id"].intValue, "Missing scenario bundle")
+        }
+        try append(row, parent: parent, kind: "card", chapter: "", bundle: bundle)
     }
     guard Set(result.map { "\($0.kind)-\($0.id)" }).count == result.count else { throw ConversionError.invalidRecord("episodes", 0, "Duplicate kind/id") }
     return result
@@ -320,7 +330,12 @@ func convertEpisodeList(to output: URL, source: MasterDataSource) async throws {
         async let events = source.data("eventStories", locale: locale)
         async let units = source.data("unitStories", locale: locale)
         async let cards = source.data("cardEpisodes", locale: locale)
-        return try await convertEpisodeArray(events: events, units: units, cards: cards, locale: locale)
+        async let records = source.data("cards", locale: locale)
+        let rows = try await convertEpisodeArray(events: events, units: units, cards: cards, cardRecords: records, locale: locale)
+        for kind in ["event", "unit", "card"] where !rows.contains(where: { $0.kind == kind }) {
+            throw ConversionError.invalidRecord("episodes", 0, "No regional \(kind) stories")
+        }
+        return rows
     }
     var episodes = try _EpisodeList(serializedBytes: Data(contentsOf: episodeURL))
     let modelsURL = output.appending(path: "models.tmp")

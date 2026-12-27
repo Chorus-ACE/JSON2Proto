@@ -62,6 +62,9 @@ func writeList<List: RegionalList>(
         let items: [List.Item]
         do {
             items = try await load(locale)
+            guard !items.isEmpty else {
+                throw ConversionError.invalidRecord(String(describing: List.self), 0, "Empty regional list")
+            }
         } catch {
             throw ConversionError.localeFailed(locale.rawValue, String(describing: error))
         }

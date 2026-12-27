@@ -52,12 +52,10 @@ struct CardRuleSource {
             var entry = _CardMasterBonus(); entry.rank = rank; entry.bonus = try bonus(row); return entry
         }.sorted { $0.rank < $1.rank }
         var sequences = Set<Int32>()
-        let partOrder: [String: Int32] = ["first_part": 1, "second_part": 2]
-        func order(_ row: JSON) -> Int32? { row["seq"].int32 ?? partOrder[row["cardEpisodePartType"].stringValue] }
         result.episodeBonuses = try (episodes[id] ?? []).sorted {
-            (order($0) ?? 0) < (order($1) ?? 0)
+            (cardEpisodeOrder($0) ?? 0) < (cardEpisodeOrder($1) ?? 0)
         }.map { row in
-            guard let episodeID = row["id"].int32, let sequence = order(row),
+            guard let episodeID = row["id"].int32, let sequence = cardEpisodeOrder(row),
                   sequences.insert(sequence).inserted else { throw invalid("Missing episode ID or unknown/duplicate episode order") }
             var entry = _CardEpisodeBonus(); entry.episodeID = episodeID
             if let sequence = row["seq"].int32 { entry.sequence = sequence }
@@ -95,4 +93,13 @@ func normalizeCardPower(_ source: _CardList) -> _CardList {
     result.cn = normalize(source.cn)
     result.kr = normalize(source.kr)
     return result
+}
+
+func cardEpisodeOrder(_ row: JSON) -> Int32? {
+    if let sequence = row["seq"].int32 { return sequence }
+    switch row["cardEpisodePartType"].string {
+    case "first_part": return 1
+    case "second_part": return 2
+    default: return nil
+    }
 }

@@ -19,7 +19,8 @@ let package = Package(
             ],
             path: ".",
             exclude: ["JSON2Proto.xcodeproj", "Tests", "README.md", "Scripts"],
-            sources: ["JSON2Proto", "SekaiProtoDef"],
+            // Let SwiftPM infer Swift sources. Explicit sources also pass the
+            // plugin's .proto and JSON inputs to swiftc on Swift 6.2.
             plugins: [.plugin(name: "SwiftProtobufPlugin", package: "swift-protobuf")]
         ),
         .testTarget(name: "JSON2ProtoTests", dependencies: ["JSON2Proto"])

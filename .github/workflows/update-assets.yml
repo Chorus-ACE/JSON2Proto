@@ -51,7 +51,7 @@ jobs:
         run: python3 Scripts/update_assets.py download --snapshot source-snapshot.json --input master-data --isolate
       - name: Test conversions
         if: steps.sources.outputs.changed == 'true'
-        run: swift test
+        run: swift test --skip testFullRegional
       - name: Build
         if: steps.sources.outputs.changed == 'true'
         run: swift build -c release --product JSON2Proto
@@ -62,6 +62,16 @@ jobs:
           python3 Scripts/update_assets.py prepare
           --converter .build/release/JSON2Proto --input master-data
           --generated output --published published --state .asset-update-state/state.json
+      # Preserve independent publication on partial runs. A complete snapshot
+      # must pass both the full fixture tests and the Release output checks.
+      - name: Validate complete regional snapshot
+        if: steps.assets.outcome == 'success' && steps.assets.outputs.failed == ''
+        env:
+          SEKAI_CARD_RULE_FIXTURES: ${{ github.workspace }}/master-data
+          SEKAI_LIVE_TITLE_FIXTURES: ${{ github.workspace }}/master-data
+          SEKAI_PUBLICATION_INPUT: ${{ github.workspace }}/master-data
+          SEKAI_PUBLICATION_OUTPUT: ${{ github.workspace }}/output
+        run: swift test --skip-build --filter testFullRegional
       - name: Commit and push changed assets
         if: github.ref == 'refs/heads/main' && steps.assets.outputs.changed == 'true'
         working-directory: published

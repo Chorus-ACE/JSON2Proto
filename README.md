@@ -17,7 +17,7 @@ lists. Each file contains all five regions (`tc` corresponds to SekaiKit's `tw`)
 | `comic.proto` | Comic records in `tips.json` |
 | `skill.proto` | `skills.json`, including effects and level values |
 | `release_condition.proto` | `releaseConditions.json` |
-| `episode.proto` | `eventStories`, `unitStories`, `cardEpisodes`, `character2ds` |
+| `episode.proto` | `eventStories`, `unitStories`, `cardEpisodes`, `cards`, `character2ds` |
 
 Build with the JSON2Proto Xcode scheme, or use SwiftPM (Swift 6.2 or newer):
 
@@ -36,6 +36,18 @@ Missing or invalid tables fail only the archives that read them. All five region
 are required for each archive. For example, a missing regional `cardEpisodes`
 blocks cards and episodes, while a missing JP `eventCards` only blocks events.
 Songs read the JP focus inputs directly.
+
+Card stories use their own nonempty asset bundle or the same region’s card
+bundle joined by `cardId`. For rows without `seq`, the first and second parts
+are ordered by `cardEpisodePartType`. An unresolved card or bundle fails the
+episode archive. Empty regional lists and missing story kinds also fail conversion.
+
+Before publishing a complete snapshot, CI runs the card rule and live title
+fixture tests and checks the Release binaries against the five source regions.
+The checks compare primary record counts and IDs for all thirteen archives
+(comic tips only for comics, card stories for episodes). Missing event song
+or card references produce warnings without removing upstream associations.
+Partial conversions retain per-archive checks and skip the full snapshot tests.
 
 Each changed archive is extracted and checked against the generated Protobuf
 before replacement. The workflow pushes successful updates first, then reports

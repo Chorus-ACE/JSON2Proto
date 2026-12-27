@@ -171,7 +171,7 @@ final class AdditionalConversionTests: XCTestCase {
     func testEpisodeHeadingsAndWorldLinkCharactersSurviveRoundTrip() throws {
         let events = data(#"[{"eventId":112,"assetbundleName":"world","eventStoryEpisodes":[{"id":1,"episodeNo":2,"gameCharacterId":17,"episodeNoLabel":"奏 前篇","title":"Story","scenarioId":"wl_01"}]}]"#)
         let units = data(#"[{"chapters":[{"id":1,"assetbundleName":"unit","episodes":[{"id":2,"episodeNo":1,"episodeNoLabel":"序章","title":"Opening","scenarioId":"unit_00"}]}]}]"#)
-        let rows = try convertEpisodeArray(events: events, units: units, cards: data("[]"), locale: .cn)
+        let rows = try convertEpisodeArray(events: events, units: units, cards: data("[]"), cardRecords: data("[]"), locale: .cn)
         let event = try _Episode(serializedBytes: rows[0].serializedData())
         XCTAssertEqual(event.numberLabel, "奏 前篇")
         XCTAssertEqual(event.gameCharacterID, 17)
@@ -182,11 +182,24 @@ final class AdditionalConversionTests: XCTestCase {
 
     func testEpisodeKindsAndRegionalScenarioPaths() throws {
         let cards = data(#"[{"id":1,"cardId":7,"title":"Card","scenarioId":"scenario","assetbundleName":"bundle"}]"#)
-        let jp = try convertEpisodeArray(events: data("[]"), units: data("[]"), cards: cards, locale: .jp)
-        let en = try convertEpisodeArray(events: data("[]"), units: data("[]"), cards: cards, locale: .en)
+        let jp = try convertEpisodeArray(events: data("[]"), units: data("[]"), cards: cards, cardRecords: data(#"[{"id":7,"assetbundleName":"other"}]"#), locale: .jp)
+        let en = try convertEpisodeArray(events: data("[]"), units: data("[]"), cards: cards, cardRecords: data(#"[{"id":7,"assetbundleName":"other"}]"#), locale: .en)
         XCTAssertEqual(jp[0].parentID, 7)
         XCTAssertEqual(jp[0].kind, "card")
         XCTAssertEqual(jp[0].scenarioPath, "character/member/bundle/scenario.asset")
         XCTAssertEqual(en[0].scenarioPath, "character/member_scenario/bundle/scenario.asset")
+    }
+
+    func testRegionalCardEpisodeBundles() throws {
+        let stories = data(#"[{"id":1,"cardId":7,"title":"Story","scenarioId":"s","cardEpisodePartType":"first_part"},{"id":2,"cardId":7,"title":"Story","scenarioId":"t","assetbundleName":"","cardEpisodePartType":"second_part"}]"#)
+        for locale in [MasterLocale.tc, .cn, .kr] {
+            let records = data(#"[{"id":7,"assetbundleName":"\#(locale.rawValue)"}]"#)
+            let rows = try convertEpisodeArray(events: data("[]"), units: data("[]"), cards: stories, cardRecords: records, locale: locale)
+            XCTAssertEqual(rows.map(\.number), [1, 2])
+            XCTAssertEqual(rows.map(\.scenarioPath), ["s", "t"].map { "character/member/\(locale.rawValue)/\($0).asset" })
+        }
+        for invalid in ["[]", #"[{"id":7}]"#] {
+            XCTAssertThrowsError(try convertEpisodeArray(events: data("[]"), units: data("[]"), cards: stories, cardRecords: data(invalid), locale: .tc))
+        }
     }
 }
